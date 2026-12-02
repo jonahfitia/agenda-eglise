@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>SDA Anjeva – Agenda</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/locales-all.global.min.js"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</head>
+
+<body>
+    <header>
+        <div class="brand">
+            <div>
+                <div class="kicker">SDA Anjeva</div>
+                <h1>Agenda</h1>
+            </div>
+            <span id="status">Initialisation…</span>
+        </div>
+        <nav class="tab-nav">
+            <button type="button" class="tab active" data-tab="calendrier">Calendrier</button>
+            <button type="button" class="tab" data-tab="departements">Départements</button>
+        </nav>
+        <div class="actions">
+            <button type="button" class="ghost" id="theme" title="Thème">🌓</button>
+            <button class="pri" id="new" type="button">Nouvel événement</button>
+        </div>
+    </header>
+
+    <div id="toast" role="alert" aria-live="polite"></div>
+
+    <main>
+        <section id="section-calendrier">
+            <aside>
+                <div class="aside-head">
+                    <h2>Filtres</h2>
+                    <button type="button" id="dep-all" class="ghost sm">Tout</button>
+                </div>
+                <div class="chip-list" id="dep-chips"></div>
+                <button type="button" id="dep-none" class="ghost sm" style="margin-top:8px">Réinitialiser</button>
+            </aside>
+            <div id="cal"></div>
+        </section>
+
+        <section id="section-departements" class="hidden">
+            <div class="dep-head">
+                <h2>Départements</h2>
+                <button class="pri" id="new-dep" type="button">Nouveau département</button>
+            </div>
+            <div id="dep-list" class="dep-list"></div>
+        </section>
+    </main>
+
+    <dialog id="dlg">
+        <form id="form" method="dialog">
+            <div>
+                <h2 id="dt">Nouvel événement</h2>
+                <p class="dialog-sub" id="dt-sub"></p>
+            </div>
+            <label>Titre<input type="text" id="title" required maxlength="140" /></label>
+            <label>Contenu<textarea id="contenu" rows="3" placeholder="Détails de l'événement…"></textarea></label>
+            <div class="row">
+                <label>Date<input type="date" id="date" required /></label>
+                <label>Heure<input type="time" id="heure" /></label>
+            </div>
+            <label class="chk"><input type="checkbox" id="allday" /> Toute la journée</label>
+            <label>Lieu<input type="text" id="lieu" /></label>
+            <label>Type
+      <select id="type">
+        <option value="eglise_locale">Église locale</option>
+        <option value="district">District</option>
+        <option value="federation">Fédération</option>
+        <option value="mondiale">Mondiale</option>
+      </select>
+    </label>
+            <label>Départements<div id="dep-selector" class="dep-select"></div></label>
+            <label>Répétition
+      <select id="preset">
+        <option value="none">Ponctuel</option>
+        <option value="sabbat_mensuel">1er sabbat du mois</option>
+        <option value="sabbat_trimestriel">1er sabbat du trimestre</option>
+        <option value="treizieme_sabbat">13ème sabbat</option>
+        <option value="comite">Réunion de comité</option>
+      </select>
+    </label>
+            <div id="count-row" class="hidden">
+                <label>Nombre d'occurrences<input type="number" id="count" value="12" min="1" max="52" /></label>
+            </div>
+            <p id="err" role="alert"></p>
+            <div class="act">
+                <button type="button" class="dng" id="del" hidden>Supprimer</button>
+                <span class="sp"></span>
+                <button type="button" class="ghost" id="cancel">Annuler</button>
+                <button type="submit" class="pri">Enregistrer</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="dep-dlg">
+        <form id="dep-form" method="dialog">
+            <div>
+                <h2 id="dep-dt">Nouveau département</h2>
+                <p class="dialog-sub" id="dep-dt-sub"></p>
+            </div>
+            <label>Nom<input type="text" id="dep-nom" required maxlength="100" /></label>
+            <label>Logo (URL)<input type="url" id="dep-logo" placeholder="https://exemple.com/logo.png" /></label>
+            <p id="dep-err" role="alert"></p>
+            <div class="act">
+                <button type="button" class="dng" id="dep-del" hidden>Supprimer</button>
+                <span class="sp"></span>
+                <button type="button" class="ghost" id="dep-cancel">Annuler</button>
+                <button type="submit" class="pri">Enregistrer</button>
+            </div>
+        </form>
+    </dialog>
+
+</body>
+
+</html>
