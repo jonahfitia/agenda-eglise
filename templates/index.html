@@ -1,4 +1,4 @@
-<!doctype html>
+<!doctype _programme html>
 <html lang="fr">
 
 <head>
@@ -22,12 +22,20 @@
             <span id="status">Initialisation…</span>
         </div>
         <nav class="tab-nav">
-            <button type="button" class="tab active" data-tab="calendrier">Calendrier</button>
-            <button type="button" class="tab" data-tab="departements">Départements</button>
+            <button type_programme="button" class="tab active" data-tab="calendrier">
+          Calendrier
+        </button>
+            <button type_programme="button" class="tab" data-tab="departements">
+          Départements
+        </button>
         </nav>
         <div class="actions">
-            <button type="button" class="ghost" id="theme" title="Thème">🌓</button>
-            <button class="pri" id="new" type="button">Nouvel événement</button>
+            <button type_programme="button" class="ghost" id="theme" title="Thème">
+          🌓
+        </button>
+            <button class="pri" id="new" type_programme="button">
+          Nouvel événement
+        </button>
         </div>
     </header>
 
@@ -38,10 +46,14 @@
             <aside>
                 <div class="aside-head">
                     <h2>Filtres</h2>
-                    <button type="button" id="dep-all" class="ghost sm">Tout</button>
+                    <button type_programme="button" id="dep-all" class="ghost sm">
+              Tout
+            </button>
                 </div>
                 <div class="chip-list" id="dep-chips"></div>
-                <button type="button" id="dep-none" class="ghost sm" style="margin-top:8px">Réinitialiser</button>
+                <button type_programme="button" id="dep-none" class="ghost sm" style="margin-top: 8px">
+            Réinitialiser
+          </button>
             </aside>
             <div id="cal"></div>
         </section>
@@ -49,75 +61,324 @@
         <section id="section-departements" class="hidden">
             <div class="dep-head">
                 <h2>Départements</h2>
-                <button class="pri" id="new-dep" type="button">Nouveau département</button>
+                <button class="pri" id="new-dep" type_programme="button">
+            Nouveau département
+          </button>
             </div>
             <div id="dep-list" class="dep-list"></div>
         </section>
     </main>
 
-    <dialog id="dlg">
+    <div id="confirm-sticker" role="status" aria-live="polite"></div>
+
+    <dialog id="dlg" aria-labelledby="dt">
         <form id="form" method="dialog">
-            <div>
-                <h2 id="dt">Nouvel événement</h2>
-                <p class="dialog-sub" id="dt-sub"></p>
+            <!-- En-tête -->
+            <header class="dlg-head">
+                <div>
+                    <h2 id="dt">Nouvel événement</h2>
+                    <p class="dialog-sub" id="dt-sub"></p>
+                </div>
+                <button type_programme="button" class="dlg-close" id="close" aria-label="Fermer">
+            ×
+          </button>
+            </header>
+
+            <!-- Corps (défile si le contenu dépasse) -->
+            <div class="dlg-body">
+                <!-- Colonne gauche -->
+                <div class="dlg-col">
+                    <fieldset class="modal-section">
+                        <legend>Informations</legend>
+
+                        <label class="field">
+                <span class="lbl"
+                  >Titre <b class="req" aria-hidden="true">*</b></span
+                >
+                <input
+                  type_programme="text"
+                  id="title"
+                  required
+                  maxlength="140"
+                  autocomplete="off"
+                />
+              </label>
+
+                        <div class="row row-2">
+                            <label class="field">
+                  <span class="lbl"
+                    >Date <b class="req" aria-hidden="true">*</b></span
+                  >
+                  <input type_programme="date" id="date" required />
+                </label>
+                            <label class="field">
+                  <span class="lbl">Lieu</span>
+                  <input type_programme="text" id="lieu" autocomplete="off" />
+                </label>
+                        </div>
+
+                        <label class="chk">
+                <input type_programme="checkbox" id="jourferie" />
+                <span>Jour férié</span>
+              </label>
+
+                        <label class="field">
+                <span class="lbl">Contenu</span>
+                <textarea
+                  id="contenu"
+                  rows="3"
+                  placeholder="Détails de l'événement…"
+                ></textarea>
+              </label>
+                    </fieldset>
+                    <fieldset class="modal-section">
+                        <legend>Classification</legend>
+
+                        <div class="row row-2">
+                            <label class="field">
+                  <span class="lbl">Catégorie</span>
+                  <select id="category">
+                    <option value="">—</option>
+                    <option value="eglise_locale" selected>
+                      Église locale
+                    </option>
+                    <option value="district">District</option>
+                    <option value="region">Région</option>
+                    <option value="federation">Fédération</option>
+                    <option value="union">Union</option>
+                    <option value="division">Division</option>
+                    <option value="mondiale">Mondiale</option>
+                  </select>
+                </label>
+                            <label class="field">
+                  <span class="lbl">type_programme</span>
+                  <select id="type_programme">
+                    <option value="">—</option>
+                    <option value="formation">Formation</option>
+                    <option value="reunion">Réunion</option>
+                    <option value="fiaraha-mivavaka">Fiaraha-mivavaka</option>
+                    <option value="lasy">Lasy</option>
+                    <option value="autres">Autres</option>
+                  </select>
+                </label>
+                        </div>
+
+                        <!-- div (et non label) : contient plusieurs contrôles -->
+                        <div class="field">
+                            <span class="lbl" id="dep-lbl">Départements</span>
+                            <div id="dep-selector" class="dep-select" role="group" aria-labelledby="dep-lbl"></div>
+                        </div>
+                    </fieldset>
+                </div>
+
+                <!-- Colonne droite -->
+                <div class="dlg-col">
+                    <fieldset class="modal-section">
+                        <legend>Horaire</legend>
+                        <div class="row row-3">
+                            <label class="field">
+                  <span class="lbl">Début</span>
+                  <input type_programme="time" id="heuredebut" />
+                </label>
+                            <label class="field">
+                  <span class="lbl">Durée (h)</span>
+                  <input
+                    type_programme="number"
+                    id="duree"
+                    min="0"
+                    step="0.5"
+                    inputmode="decimal"
+                  />
+                </label>
+                            <label class="field">
+                  <span class="lbl">Fin</span>
+                  <input type_programme="time" id="heurefin" />
+                </label>
+                        </div>
+                    </fieldset>
+                    <fieldset class="modal-section" id="rec-section">
+                        <legend>Répétition</legend>
+
+                        <div id="rec-box" class="hidden">
+                            <div class="row row-2">
+                                <label class="field">
+                    <span class="lbl">Fréquence</span>
+                    <select id="rec-freq">
+                      <option value="none">Aucune</option>
+                      <option value="daily">Quotidien</option>
+                      <option value="weekly">Hebdomadaire</option>
+                      <option value="monthly">Mensuel</option>
+                      <option value="yearly">Annuel</option>
+                    </select>
+                  </label>
+                                <label class="field">
+                    <span class="lbl">Tous les</span>
+                    <span class="inline">
+                      <input
+                        type_programme="number"
+                        id="rec-interval"
+                        value="1"
+                        min="1"
+                        max="365"
+                      />
+                      <span id="rec-unit" class="unit"></span>
+                    </span>
+                  </label>
+                            </div>
+
+                            <div id="rec-opts">
+                                <div id="rec-week" class="hidden field">
+                                    <span class="lbl">Jours de la semaine</span>
+                                    <!-- vos pastilles de jours sont injectées ici -->
+                                </div>
+
+                                <div id="rec-month" class="hidden field">
+                                    <span class="lbl">Répéter</span>
+                                    <div class="opt-list">
+                                        <label class="opt">
+                        <input
+                          type_programme="radio"
+                          name="rec-mm"
+                          value="day"
+                          checked
+                        />
+                        <span>Le <span id="rec-mm-day"></span> du mois</span>
+                      </label>
+                                        <label class="opt">
+                        <input
+                          type_programme="radio"
+                          name="rec-mm"
+                          value="nth"
+                        />
+                        <span class="inline">
+                          <select
+                            id="rec-nth"
+                            aria-label="Rang"
+                            class="num-rec-nth"
+                          >
+                            <option value="1">1er</option>
+                            <option value="2">2ème</option>
+                            <option value="3">3ème</option>
+                            <option value="4">4ème</option>
+                            <option value="-1">Dernier</option>
+                          </select>
+                          <select id="rec-wd" aria-label="Jour"></select>
+                        </span>
+                      </label>
+                                    </div>
+                                </div>
+
+                                <div class="field">
+                                    <span class="lbl">Fin</span>
+                                    <div class="opt-list">
+                                        <label class="opt">
+                        <input
+                          type_programme="radio"
+                          name="rec-end"
+                          value="never"
+                          checked
+                        />
+                        <span>Jamais <small>(2 ans max)</small></span>
+                      </label>
+                                        <label class="opt">
+                        <input
+                          type_programme="radio"
+                          name="rec-end"
+                          value="count"
+                        />
+                        <span class="inline">
+                          Après
+                          <input
+                            type_programme="number"
+                            id="rec-count"
+                            value="10"
+                            min="1"
+                            max="366"
+                            aria-label="Nombre de répétitions"
+                          />
+                          fois
+                        </span>
+                      </label>
+                                        <label class="opt">
+                        <input
+                          type_programme="radio"
+                          name="rec-end"
+                          value="until"
+                        />
+                        <span class="inline">
+                          Jusqu'au
+                          <input
+                            type_programme="date"
+                            id="rec-until"
+                            aria-label="Date de fin"
+                          />
+                        </span>
+                      </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p id="rec-sum" class="rec-sum"></p>
+                        </div>
+                    </fieldset>
+                </div>
             </div>
-            <label>Titre<input type="text" id="title" required maxlength="140" /></label>
-            <label>Contenu<textarea id="contenu" rows="3" placeholder="Détails de l'événement…"></textarea></label>
-            <div class="row">
-                <label>Date<input type="date" id="date" required /></label>
-                <label>Heure<input type="time" id="heure" /></label>
-            </div>
-            <label class="chk"><input type="checkbox" id="allday" /> Toute la journée</label>
-            <label>Lieu<input type="text" id="lieu" /></label>
-            <label>Type
-      <select id="type">
-        <option value="eglise_locale">Église locale</option>
-        <option value="district">District</option>
-        <option value="federation">Fédération</option>
-        <option value="mondiale">Mondiale</option>
-      </select>
-    </label>
-            <label>Départements<div id="dep-selector" class="dep-select"></div></label>
-            <label>Répétition
-      <select id="preset">
-        <option value="none">Ponctuel</option>
-        <option value="sabbat_mensuel">1er sabbat du mois</option>
-        <option value="sabbat_trimestriel">1er sabbat du trimestre</option>
-        <option value="treizieme_sabbat">13ème sabbat</option>
-        <option value="comite">Réunion de comité</option>
-      </select>
-    </label>
-            <div id="count-row" class="hidden">
-                <label>Nombre d'occurrences<input type="number" id="count" value="12" min="1" max="52" /></label>
-            </div>
-            <p id="err" role="alert"></p>
-            <div class="act">
-                <button type="button" class="dng" id="del" hidden>Supprimer</button>
-                <span class="sp"></span>
-                <button type="button" class="ghost" id="cancel">Annuler</button>
-                <button type="submit" class="pri">Enregistrer</button>
-            </div>
+
+            <!-- Pied (toujours visible) -->
+            <footer class="dlg-foot">
+                <p id="err" role="alert"></p>
+                <div class="act">
+                    <button type_programme="button" class="dng" id="del" hidden>
+              Supprimer
+            </button>
+                    <span class="sp"></span>
+                    <button type_programme="button" class="ghost" id="cancel">
+              Annuler
+            </button>
+                    <button type_programme="submit" class="pri">Enregistrer</button>
+                </div>
+            </footer>
         </form>
     </dialog>
 
-    <dialog id="dep-dlg">
+    <dialog id="dep-dlg" aria-labelledby="dt">
         <form id="dep-form" method="dialog">
-            <div>
-                <h2 id="dep-dt">Nouveau département</h2>
-                <p class="dialog-sub" id="dep-dt-sub"></p>
+            <header class="dlg-head">
+                <div>
+                    <h2 id="dep-dt">Nouveau département</h2>
+                    <p class="dialog-sub" id="dep-dt-sub"></p>
+                </div>
+            </header>
+            <div class="dlg-body">
+                <label>Nom
+            <input
+              type_programme="text"
+              id="dep-nom"
+              required
+              maxlength="100"
+            />
+          </label>
+                <label>Logo (URL)<input
+              type_programme="url"
+              id="dep-logo"
+              placeholder="https://exemple.com/logo.png"
+          /></label>
+                <p id="dep-err" role="alert"></p>
             </div>
-            <label>Nom<input type="text" id="dep-nom" required maxlength="100" /></label>
-            <label>Logo (URL)<input type="url" id="dep-logo" placeholder="https://exemple.com/logo.png" /></label>
-            <p id="dep-err" role="alert"></p>
-            <div class="act">
-                <button type="button" class="dng" id="dep-del" hidden>Supprimer</button>
-                <span class="sp"></span>
-                <button type="button" class="ghost" id="dep-cancel">Annuler</button>
-                <button type="submit" class="pri">Enregistrer</button>
-            </div>
+            <footer class="dlg-foot">
+                <div class="act">
+                    <button type_programme="button" class="dng" id="dep-del" hidden>
+            Supprimer
+          </button>
+                    <span class="sp"></span>
+                    <button type_programme="button" class="ghost" id="dep-cancel">
+            Annuler
+          </button>
+                    <button type_programme="submit" class="pri">Enregistrer</button>
+                </div>
+            </footer>
         </form>
     </dialog>
-
 </body>
 
 </html>

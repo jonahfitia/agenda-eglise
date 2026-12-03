@@ -11,7 +11,7 @@ const api = async(method, url, body) => {
     const r = await fetch(url, {
         method,
         headers: {
-            'Content-Type': 'application/json'
+            'Content-type_programme': 'application/json'
         },
         body: body ? JSON.stringify(body) : undefined,
     });
@@ -30,17 +30,30 @@ let editingEventId = null;
 let editingDepId = null;
 let cal = null;
 
-const TYPE_LABEL = {
+const CATEGORY_LABEL = {
     eglise_locale: 'Église locale',
     district: 'District',
+    region: 'Région',
     federation: 'Fédération',
+    union: 'Union',
+    division: 'Division',
     mondiale: 'Mondiale'
 };
-const TYPE_COLOR = {
+const CATEGORY_COLOR = {
     eglise_locale: '#0f766e',
     district: '#2563eb',
-    federation: '#7c3aed',
-    mondiale: '#d97706'
+    region: '#7c3aed',
+    federation: '#d97706',
+    union: '#059669',
+    division: '#be185d',
+    mondiale: '#92400e'
+};
+const type_programme_LABEL = {
+    formation: 'Formation',
+    reunion: 'Réunion',
+    'fiaraha-mivavaka': 'Fiaraha-mivavaka',
+    lasy: 'Lasy',
+    autres: 'Autres'
 };
 
 function toast(msg, isError = false) {
@@ -69,6 +82,7 @@ async function loadEvents() {
     try {
         store = await api('GET', '/api/events');
         cal.refetchEvents();
+        renderDeptChips();
         toast(`${store.length} événement(s) chargé(s)`);
     } catch (e) {
         $('status').textContent = 'Erreur événements : ' + e.message;
@@ -92,8 +106,8 @@ function renderDeptList() {
         ${logo}
         <div class="dep-info"><strong>${esc(d.nom)}</strong><small>${esc(d.id)}</small></div>
         <div class="dep-actions">
-          <button type="button" class="pri sm" data-act="edit" data-id="${esc(d.id)}">Modifier</button>
-          <button type="button" class="dng sm" data-act="del" data-id="${esc(d.id)}">Supprimer</button>
+          <button type_programme="button" class="icon-btn edit" data-act="edit" data-id="${esc(d.id)}" title="Modifier">✏️</button>
+          <button type_programme="button" class="icon-btn del" data-act="del" data-id="${esc(d.id)}" title="Supprimer">🗑️</button>
         </div>
       </div>`;
     }).join('');
@@ -108,10 +122,18 @@ function renderDeptList() {
 }
 
 function renderDeptChips() {
+    // Compter le nombre de jours (événements) liés à chaque département
+    const counts = {};
+    departements.forEach(d => counts[d.id] = 0);
+    store.forEach(e => {
+        (e.departements || []).forEach(d => {
+            if (counts[d.id] !== undefined) counts[d.id]++;
+        });
+    });
     $('dep-chips').innerHTML = departements.map(d => `
     <label class="chip ${activeDeps.has(d.id) ? 'selected' : ''}">
-      <input type="checkbox" data-d="${esc(d.id)}" ${activeDeps.has(d.id) ? 'checked' : ''}>
-      ${esc(d.nom)}
+      <input type_programme="checkbox" data-d="${esc(d.id)}" ${activeDeps.has(d.id) ? 'checked' : ''}>
+      ${esc(d.nom)} (${counts[d.id] || 0})
     </label>`).join('');
 }
 
@@ -246,9 +268,6 @@ $('dep-del').onclick = async() => {
 };
 
 /* ---------- Événements : dialogue ---------- */
-const syncCount = () => $('count-row').classList.toggle('hidden', $('preset').value === 'none');
-$('preset').onchange = syncCount;
-
 function openDlg(ev) {
     editingEventId = ev.id || null;
     $('err').textContent = '';
@@ -257,16 +276,17 @@ function openDlg(ev) {
     $('title').value = ev.titre || '';
     $('contenu').value = ev.contenu || '';
     $('date').value = ev.date || '';
-    $('heure').value = ev.heure ? ev.heure.slice(0, 5) : '';
-    $('allday').checked = !ev.heure;
-    $('heure').disabled = !ev.heure;
+    $('jourferie').checked = !!ev.jourferie;
     $('lieu').value = ev.lieu || '';
-    $('type').value = ev.type || 'eglise_locale';
+    $('heuredebut').value = ev.heuredebut ? ev.heuredebut.slice(0, 5) : '';
+    $('duree').value = ev.durée != null ? Math.round(ev.durée / 3600) : '';
+    $('heurefin').value = ev.heurefin ? ev.heurefin.slice(0, 5) : '';
+    $('category').value = ev.category || '';
+    $('type_programme').value = ev.type_programme || '';
     selectedDeps = new Set((ev.departements || []).map(d => d.id));
     renderDeptSelector();
-    $('preset').value = 'none';
-    $('count').value = 12;
-    syncCount();
+    $('rec-box').classList.toggle('hidden', !!editingEventId); // pas de répétition en modification
+    resetRecurrence($('date').value);
     $('del').hidden = !editingEventId;
     $('dlg').showModal();
 }
@@ -276,9 +296,9 @@ $('new').onclick = () => openDlg({
     titre: '',
     contenu: '',
     date: new Date().toISOString().slice(0, 10),
-    heure: '',
     lieu: '',
-    type: 'eglise_locale',
+    category: '',
+    type_programme: '',
     departements: [],
 });
 
@@ -286,13 +306,6 @@ $('cancel').onclick = () => {
     editingEventId = null;
     selectedDeps.clear();
     $('dlg').close();
-};
-
-$('allday').onchange = () => {
-    if ($('allday').checked) {
-        $('heure').value = '';
-        $('heure').disabled = true;
-    } else $('heure').disabled = false;
 };
 
 $('form').addEventListener('submit', async(e) => {
@@ -306,31 +319,56 @@ $('form').addEventListener('submit', async(e) => {
         titre: $('title').value.trim(),
         contenu: $('contenu').value.trim(),
         date: dateVal,
-        heure: $('allday').checked ? null : ($('heure').value || null),
+        jourferie: $('jourferie').checked,
         lieu: $('lieu').value.trim(),
-        type: $('type').value,
+        heuredebut: $('heuredebut').value || null,
+        durée: $('duree').value ? parseFloat($('duree').value) : null,
+        heurefin: $('heurefin').value || null,
+        category: $('category').value || null,
+        type_programme: $('type_programme').value || null,
         departements: Array.from(selectedDeps),
-        preset: $('preset').value,
-        count: parseInt($('count').value || '12', 10),
+        recurrence: editingEventId ? null : readRecurrence(),
     };
-    if (!ev.titre || !ev.type) {
-        $('err').textContent = 'Titre et type sont obligatoires.';
+    if (!ev.titre) {
+        $('err').textContent = 'Titre et date sont obligatoires.';
         return;
     }
+    if (ev.recurrence) {
+        if (ev.recurrence.freq === 'weekly' && !ev.recurrence.byweekday.length) {
+            $('err').textContent = 'Choisissez au moins un jour de la semaine.';
+            return;
+        }
+        if (ev.recurrence.end.type_programme === 'until' &&
+            (!ev.recurrence.end.until || ev.recurrence.end.until < dateVal)) {
+            $('err').textContent = 'La date de fin doit être après la date de début.';
+            return;
+        }
+    }
     try {
-        const created = editingEventId ?
-            await api('PUT', `/api/events/${editingEventId}`, ev) :
-            await api('POST', '/api/events', ev);
+        const isCreation = !editingEventId;
+        const created = isCreation ?
+            await api('POST', '/api/events', ev) :
+            await api('PUT', `/api/events/${editingEventId}`, ev);
         (Array.isArray(created) ? created : [created]).forEach(item => {
             const i = store.findIndex(x => x.id === item.id);
             if (i >= 0) store[i] = item;
             else store.push(item);
         });
+        const n = Array.isArray(created) ? created.length : 1;
         editingEventId = null;
         selectedDeps.clear();
         $('dlg').close();
         cal.refetchEvents();
-        toast('Événement enregistré');
+        renderDeptChips();
+        toast(n > 1 ? `${n} événements créés` : 'Événement enregistré');
+
+        if (isCreation && Array.isArray(created) && created.length > 0) {
+            const dates = created.map(item => frDateShort(item.date)).filter(Boolean);
+            const sticker = $('confirm-sticker');
+            sticker.innerHTML = `<strong>Enregistrement réussi — ${n} événement(s) :</strong><br>${dates.join(', ')}`;
+            sticker.classList.add('show');
+            setTimeout(() => sticker.classList.remove('show'), 5000);
+        }
     } catch (x) {
         $('err').textContent = x.message;
     }
@@ -345,11 +383,128 @@ $('del').onclick = async() => {
         selectedDeps.clear();
         $('dlg').close();
         cal.refetchEvents();
+        renderDeptChips();
         toast('Événement supprimé');
     } catch (x) {
         $('err').textContent = x.message;
     }
 };
+
+/* ---------- Répétition dynamique ---------- */
+const WD = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']; // 0 = lundi
+const UNIT = {
+    daily: 'jour(s)',
+    weekly: 'semaine(s)',
+    monthly: 'mois',
+    yearly: 'an(s)'
+};
+const EVERY = {
+    daily: 'Tous les jours',
+    weekly: 'Toutes les semaines',
+    monthly: 'Tous les mois',
+    yearly: 'Tous les ans'
+};
+const NTH = {
+    '1': 'premier',
+    '2': 'deuxième',
+    '3': 'troisième',
+    '4': 'quatrième',
+    '-1': 'dernier'
+};
+const wdOf = (iso) => (new Date(iso + 'T00:00:00').getDay() + 6) % 7;
+const frDate = (iso) => iso ? iso.split('-').reverse().join('/') : '';
+const frDateShort = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso + 'T00:00:00');
+    const wd = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'][d.getDay()];
+    const mo = ['jan', 'fév', 'mar', 'avr', 'mai', 'jun', 'jui', 'aoû', 'sep', 'oct', 'nov', 'déc'][d.getMonth()];
+    return `${wd}. ${d.getDate()} ${mo} ${d.getFullYear()}`;
+};
+
+$('rec-week').innerHTML = WD.map((n, i) =>
+    `<label><input type_programme="checkbox" value="${i}">${n.slice(0, 3)}.</label>`).join('');
+$('rec-wd').innerHTML = WD.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+
+function readRecurrence() {
+    const freq = $('rec-freq').value;
+    if (freq === 'none') return null;
+    const r = {
+        freq,
+        interval: Math.max(1, parseInt($('rec-interval').value, 10) || 1)
+    };
+    if (freq === 'weekly') r.byweekday = [...document.querySelectorAll('#rec-week input:checked')].map(i => +i.value);
+    if (freq === 'monthly') {
+        r.monthly_mode = document.querySelector('input[name=rec-mm]:checked').value;
+        r.nth = +$('rec-nth').value;
+        r.weekday = +$('rec-wd').value;
+    }
+    r.end = {
+        type_programme: document.querySelector('input[name=rec-end]:checked').value,
+        count: parseInt($('rec-count').value, 10) || 10,
+        until: $('rec-until').value || null,
+    };
+    return r;
+}
+
+function recSummary() {
+    const r = readRecurrence();
+    if (!r) return '';
+    let s = r.interval === 1 ? EVERY[r.freq] : `Tous les ${r.interval} ${UNIT[r.freq].replace('(s)', 's')}`;
+    if (r.freq === 'weekly' && r.byweekday.length) s += ' le ' + r.byweekday.map(i => WD[i]).join(', ');
+    if (r.freq === 'monthly') {
+        s += r.monthly_mode === 'nth' ?
+            ` le ${NTH[r.nth]} ${WD[r.weekday]}` :
+            ` le ${parseInt(($('date').value || '').slice(8), 10) || ''} du mois`;
+    }
+    if (r.end.type_programme === 'count') s += `, ${r.end.count} fois`;
+    else if (r.end.type_programme === 'until' && r.end.until) s += `, jusqu'au ${frDate(r.end.until)}`;
+    else s += ' (2 ans maximum)';
+    return s;
+}
+
+function refreshRec() {
+    const f = $('rec-freq').value;
+    $('rec-opts').classList.toggle('hidden', f === 'none');
+    $('rec-week').classList.toggle('hidden', f !== 'weekly');
+    $('rec-month').classList.toggle('hidden', f !== 'monthly');
+    $('rec-unit').textContent = UNIT[f] || '';
+    const day = parseInt(($('date').value || '').slice(8), 10);
+    $('rec-mm-day').textContent = `Le ${day || '…'} de chaque mois`;
+    $('rec-sum').textContent = recSummary();
+}
+
+function resetRecurrence(iso) {
+    $('rec-freq').value = 'none';
+    $('rec-interval').value = 1;
+    $('rec-count').value = 10;
+    $('rec-until').value = '';
+    document.querySelector('input[name=rec-end][value=never]').checked = true;
+    document.querySelector('input[name=rec-mm][value=day]').checked = true;
+    document.querySelectorAll('#rec-week input').forEach(i => i.checked = false);
+    prefillRecFromDate(iso);
+    refreshRec();
+}
+
+// Pré-sélectionne le jour de la semaine / le rang (ex. 1er samedi) de la date choisie
+function prefillRecFromDate(iso) {
+    if (!iso) return;
+    const wd = wdOf(iso);
+    $('rec-wd').value = wd;
+    const day = parseInt(iso.slice(8), 10);
+    $('rec-nth').value = String(Math.min(4, Math.ceil(day / 7)));
+    if (!document.querySelector('#rec-week input:checked')) {
+        const box = document.querySelector(`#rec-week input[value="${wd}"]`);
+        if (box) box.checked = true;
+    }
+}
+
+$('rec-box').addEventListener('input', refreshRec);
+$('rec-box').addEventListener('change', refreshRec);
+$('date').addEventListener('change', () => {
+    document.querySelectorAll('#rec-week input').forEach(i => i.checked = false);
+    prefillRecFromDate($('date').value);
+    refreshRec();
+});
 
 /* ---------- Calendrier ---------- */
 cal = new FullCalendar.Calendar($('cal'), {
@@ -368,42 +523,51 @@ cal = new FullCalendar.Calendar($('cal'), {
     },
     dayMaxEvents: true,
     nowIndicator: true,
-    events(info, ok) {
-        const filtered = store.filter(e => {
-            if (activeDeps.size === 0) return true;
-            return (e.departements || []).some(d => activeDeps.has(d.id));
-        });
-        ok(filtered.map(e => {
-            const color = TYPE_COLOR[e.type] || TYPE_COLOR.eglise_locale;
-            return {
-                id: e.id,
-                title: e.titre,
-                start: e.heure ? `${e.date}T${e.heure}` : e.date,
-                allDay: !e.heure,
-                backgroundColor: color,
-                borderColor: color,
-                extendedProps: {
-                    titre: e.titre,
-                    contenu: e.contenu,
-                    date: e.date,
-                    heure: e.heure,
-                    lieu: e.lieu,
-                    type: e.type,
-                    typeLabel: TYPE_LABEL[e.type] || e.type,
-                    departements: e.departements || [],
-                },
-            };
-        }));
-    },
+    eventSources: [{
+        events(info, ok) {
+            const filtered = store.filter(e => {
+                if (activeDeps.size === 0) return true;
+                return (e.departements || []).some(d => activeDeps.has(d.id));
+            });
+            ok(filtered.map(e => {
+                const color = CATEGORY_COLOR[e.category] || CATEGORY_COLOR.eglise_locale;
+                const start = e.heuredebut ? `${e.date}T${e.heuredebut}` : e.date;
+                const end = e.heurefin ? `${e.date}T${e.heurefin}` : null;
+                return {
+                    id: e.id,
+                    title: e.titre,
+                    start: start,
+                    end: end,
+                    allDay: !e.heuredebut,
+                    backgroundColor: color,
+                    borderColor: color,
+                    extendedProps: {
+                        titre: e.titre,
+                        contenu: e.contenu,
+                        date: e.date,
+                        jourferie: e.jourferie,
+                        heuredebut: e.heuredebut,
+                        heurefin: e.heurefin,
+                        lieu: e.lieu,
+                        category: e.category,
+                        type_programme: e.type_programme,
+                        categoryLabel: CATEGORY_LABEL[e.category] || e.category,
+                        type_programmeLabel: type_programme_LABEL[e.type_programme] || e.type_programme,
+                        departements: e.departements || [],
+                    },
+                };
+            }));
+        }
+    }],
     dateClick(i) {
         openDlg({
             id: null,
             titre: '',
             contenu: '',
             date: i.dateStr.slice(0, 10),
-            heure: '',
             lieu: '',
-            type: 'eglise_locale',
+            category: '',
+            type_programme: '',
             departements: [],
         });
     },

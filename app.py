@@ -8,7 +8,9 @@ Configuration Supabase :
 """
 import os
 from datetime import date, timedelta
+from typing import Optional
 
+from dateutil.rrule import rrule, DAILY, WEEKLY, MONTHLY, YEARLY, weekday
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
 import httpx
@@ -36,7 +38,7 @@ def _headers():
     return {
         "apikey": _resolve_key(),
         "Authorization": f"Bearer {_resolve_key()}",
-        "Content-Type": "application/json",
+        "Content-type_programme": "application/json",
         "Prefer": "return=representation",
     }
 
@@ -55,72 +57,84 @@ def _rest(method, table, path="", params=None, json_body=None):
     return resp.json()
 
 
+@app.errorhandler(RuntimeError)
+def handle_runtime_error(exc):
+    app.logger.error("%s", exc)
+    return jsonify(error="Erreur serveur ou base de données. Consultez les logs."), 500
+
+
 DEPARTEMENTS_TABLE = "departement"
 PROGRAMMES_TABLE = "programme"
 
+CATEGORIES = {"eglise_locale", "district", "region", "federation", "union", "division", "mondiale"}
+type_programmeS_EVENTS = {"formation", "reunion", "fiaraha-mivavaka", "lasy", "autres"}
+
 
 # ---------------------------------------------------------------------------
-# Presets de récurrence (génération de dates "en un seul coup")
+# Récurrence dynamique (remplace les anciens presets)
 # ---------------------------------------------------------------------------
 
-def _first_saturday(year: int, month: int) -> date:
-    d = date(year, month, 1)
-    days_ahead = (5 - d.weekday()) % 7  # lundi=0, samedi=5
-    return d + timedelta(days=days_ahead)
+FREQ = {"daily": DAILY, "weekly": WEEKLY, "monthly": MONTHLY, "yearly": YEARLY}
+MAX_OCC = 366          # plafond d'occurrences créées en une fois
+DEFAULT_SPAN_DAYS = 730  # « jamais » = 2 ans maximum
 
 
-def _last_saturday(year: int, month: int) -> date:
-    if month == 12:
-        next_month = date(year + 1, 1, 1)
-    else:
-        next_month = date(year, month + 1, 1)
-    last_day = next_month - timedelta(days=1)
-    days_back = (last_day.weekday() - 5) % 7
-    return last_day - timedelta(days=days_back)
+def expand_dates(start: date, rec: Optional[dict]) -> list:
+    """Retourne la liste des dates d'un événement selon la règle de récurrence.
 
-
-def generate_recurrence_dates(start: date, preset: str, count: int = 12):
-    """Retourne une liste de dates selon le preset."""
-    if preset == "none":
+    rec = {
+      freq: daily|weekly|monthly|yearly,
+      interval: int,
+      byweekday: [0..6]            (weekly, 0 = lundi)
+      monthly_mode: day|nth        (monthly)
+      nth: 1|2|3|4|-1, weekday: 0..6   (monthly + nth)
+      end: {type_programme: never|count|until, count: int, until: 'YYYY-MM-DD'}
+    }
+    """
+    if not rec or rec.get("freq") not in FREQ:
         return [start]
 
-    dates = []
-    y, m = start.year, start.month
+    freq = rec["freq"]
+    kw = {
+        "freq": FREQ[freq],
+        "interval": max(1, int(rec.get("interval") or 1)),
+        "dtstart": start,
+    }
 
-    if preset == "sabbat_mensuel":
-        for i in range(count):
-            target_month = m + i
-            target_year = y + (target_month - 1) // 12
-            target_month = ((target_month - 1) % 12) + 1
-            dates.append(_first_saturday(target_year, target_month))
+    if freq == "weekly":
+        days = [int(d) for d in (rec.get("byweekday") or [start.weekday()])]
+        kw["byweekday"] = [d for d in days if 0 <= d <= 6] or [start.weekday()]
+    elif freq == "monthly":
+        if rec.get("monthly_mode") == "nth":
+            nth = int(rec.get("nth") or 1)
+            if nth not in (1, 2, 3, 4, -1):
+                raise ValueError("Rang invalide.")
+            wd = int(rec.get("weekday", start.weekday()))
+            if not 0 <= wd <= 6:
+                raise ValueError("Jour de la semaine invalide.")
+            kw["byweekday"] = weekday(wd, nth)   # ex. 1er samedi, dernier samedi
+        else:
+            kw["bymonthday"] = start.day         # ex. le 5 de chaque mois
 
-    elif preset == "sabbat_trimestriel":
-        trimestre_starts = [1, 4, 7, 10]
-        for i in range(count):
-            idx = i % 4
-            target_year = y + (m + i * 3 - 1) // 12
-            target_month = trimestre_starts[idx]
-            dates.append(_first_saturday(target_year, target_month))
-
-    elif preset == "treizieme_sabbat":
-        trimestre_ends = [3, 6, 9, 12]
-        for i in range(count):
-            target_year = y + (m + i * 3 - 1) // 12
-            target_month = trimestre_ends[i % 4]
-            dates.append(_last_saturday(target_year, target_month))
-
-    elif preset == "comite":
-        for i in range(count):
-            dates.append(start + timedelta(weeks=i))
-
+    end = rec.get("end") or {}
+    if end.get("type_programme") == "count":
+        kw["count"] = min(max(1, int(end.get("count") or 1)), MAX_OCC)
+    elif end.get("type_programme") == "until" and end.get("until"):
+        until = date.fromisoformat(end["until"])
+        if until < start:
+            raise ValueError("La date de fin doit être après la date de début.")
+        kw["until"] = until
     else:
-        return [start]
+        kw["until"] = start + timedelta(days=DEFAULT_SPAN_DAYS)
 
+    dates = [d.date() for d in rrule(**kw)][:MAX_OCC]
+    if not dates:
+        raise ValueError("Cette répétition ne génère aucune date.")
     return dates
 
 
 # ---------------------------------------------------------------------------
-# Helpers Supabase REST
+# Helpers documents
 # ---------------------------------------------------------------------------
 
 def _departement_doc(data):
@@ -131,23 +145,95 @@ def _departement_doc(data):
     }
 
 
-def _programme_doc(data):
-    dep_ids = data.get("departement_ids") or []
-    departements = []
-    if dep_ids:
-        rows = _rest("GET", DEPARTEMENTS_TABLE, params={"select": "id,nom,logo", "id": f"in.({','.join(dep_ids)})"})
-        for d in rows or []:
-            departements.append(_departement_doc(d))
+def _programme_docs(rows):
+    """Convertit des lignes `programme` en documents, avec UNE seule requête départements."""
+    if not rows:
+        return []
+    deps = {}
+    if any(r.get("departement_ids") for r in rows):
+        found = _rest("GET", DEPARTEMENTS_TABLE, params={"select": "id,nom,logo"})
+        deps = {d["id"]: _departement_doc(d) for d in found or []}
+    return [{
+        "id": r["id"],
+        "titre": r["titre"],
+        "date": r["date"],
+        "jourferie": r.get("jourferie"),
+        "contenu": r.get("contenu"),
+        "lieu": r.get("lieu"),
+        "heuredebut": r.get("heuredebut"),
+        "heurefin": r.get("heurefin"),
+        "category": r.get("category"),
+        "type_programme": r.get("type_programme"),
+        "departement_ids": r.get("departement_ids") or [],
+        "departements": [deps[i] for i in (r.get("departement_ids") or []) if i in deps],
+    } for r in rows]
+
+
+def _parse_event(data):
+    """Valide le corps d'un événement. Retourne (champs, erreur)."""
+    titre = (data.get("titre") or "").strip()
+    date_str = (data.get("date") or "").strip()
+    category_val = (data.get("category") or "").strip()
+    type_programme_val = (data.get("type_programme") or "").strip()
+    jourferie = bool(data.get("jourferie"))
+
+    if not titre or not date_str:
+        return None, "Titre et date sont obligatoires."
+    try:
+        start = date.fromisoformat(date_str)
+    except ValueError:
+        return None, "Date invalide."
+
+    if category_val and category_val not in CATEGORIES:
+        return None, "Catégorie invalide."
+    if type_programme_val and type_programme_val not in type_programmeS_EVENTS:
+        return None, "type_programme invalide."
+
+    heuredebut = None
+    hd = (data.get("heuredebut") or "").strip() or None
+    if hd:
+        try:
+            h, mi = hd.split(":")[:2]
+            heuredebut = f"{h.zfill(2)}:{mi.zfill(2)}:00"
+        except ValueError:
+            return None, "Heure de début invalide."
+
+    durée = None
+    duree_val = data.get("durée")
+    if duree_val is not None and duree_val != "":
+        try:
+            durée = f"{int(duree_val)} hours"
+        except (ValueError, type_programmeError):
+            return None, "Durée invalide."
+
+    heurefin = None
+    hf = (data.get("heurefin") or "").strip() or None
+    if hf:
+        try:
+            h, mi = hf.split(":")[:2]
+            heurefin = f"{h.zfill(2)}:{mi.zfill(2)}:00"
+        except ValueError:
+            return None, "Heure de fin invalide."
+
+    if durée is not None and (not heuredebut or not heurefin):
+        return None, "Heure de début et heure de fin obligatoires si une durée est définie."
+
+    departements = data.get("departements") or []
     return {
-        "id": data["id"],
-        "titre": data["titre"],
-        "contenu": data.get("contenu"),
-        "date": data["date"],
-        "heure": data.get("heure"),
-        "lieu": data.get("lieu"),
-        "type": data.get("type"),
-        "departements": departements,
-    }
+        "start": start,
+        "fields": {
+            "titre": titre,
+            "date": start.isoformat(),
+            "jourferie": jourferie,
+            "contenu": (data.get("contenu") or "").strip(),
+            "lieu": (data.get("lieu") or "").strip(),
+            "heuredebut": heuredebut,
+            "heurefin": heurefin,
+            "category": category_val or None,
+            "type_programme": type_programme_val or None,
+            "departement_ids": [d if isinstance(d, str) else d.get("id") for d in departements],
+        },
+    }, None
 
 
 # ---------------------------------------------------------------------------
@@ -157,8 +243,7 @@ def _programme_doc(data):
 @app.get("/api/departements")
 def list_departements():
     rows = _rest("GET", DEPARTEMENTS_TABLE, params={"order": "nom.asc"})
-    departements = [_departement_doc(d) for d in rows or []]
-    return jsonify(departements)
+    return jsonify([_departement_doc(d) for d in rows or []])
 
 
 @app.post("/api/departements")
@@ -199,109 +284,40 @@ def delete_departement(dep_id):
 @app.get("/api/events")
 def list_events():
     rows = _rest("GET", PROGRAMMES_TABLE, params={"order": "date.asc"})
-    programmes = [_programme_doc(p) for p in rows or []]
-    return jsonify(programmes)
+    return jsonify(_programme_docs(rows or []))
 
 
 @app.post("/api/events")
 def create_event():
     data = request.get_json(silent=True) or {}
-    titre = (data.get("titre") or "").strip()
-    contenu = (data.get("contenu") or "").strip()
-    date_str = (data.get("date") or "").strip()
-    heure_str = (data.get("heure") or "").strip() or None
-    lieu = (data.get("lieu") or "").strip()
-    type_val = (data.get("type") or "").strip()
-    departements = data.get("departements") or []
-    preset = (data.get("preset") or "none").strip()
-    count = int(data.get("count") or 12)
-
-    if not titre or not date_str or not type_val:
-        return jsonify(error="Titre, date et type sont obligatoires."), 400
-
-    valid_types = {"eglise_locale", "district", "federation", "mondiale"}
-    if type_val not in valid_types:
-        return jsonify(error="Type invalide."), 400
+    parsed, err = _parse_event(data)
+    if err:
+        return jsonify(error=err), 400
 
     try:
-        start_date = date.fromisoformat(date_str)
-    except ValueError:
-        return jsonify(error="Date invalide."), 400
+        dates = expand_dates(parsed["start"], data.get("recurrence"))
+    except (ValueError, type_programmeError, KeyError) as exc:
+        return jsonify(error=str(exc) or "Règle de répétition invalide."), 400
 
-    heure = None
-    if heure_str:
-        try:
-            h, mi = heure_str.split(":")
-            heure = f"{h.zfill(2)}:{mi.zfill(2)}:00"
-        except ValueError:
-            return jsonify(error="Heure invalide."), 400
-
-    dates = generate_recurrence_dates(start_date, preset, count)
-    departement_ids = [d if isinstance(d, str) else d.get("id") for d in departements]
-
-    created = []
-    for d in dates:
-        rows = _rest("POST", PROGRAMMES_TABLE, json_body={
-            "titre": titre,
-            "contenu": contenu,
-            "date": d.isoformat(),
-            "heure": heure,
-            "lieu": lieu,
-            "type": type_val,
-            "departement_ids": departement_ids,
-        })
-        created.append(_programme_doc(rows[0]))
-
-    return jsonify(created), 201
+    payload = [{**parsed["fields"], "date": d.isoformat()} for d in dates]
+    rows = _rest("POST", PROGRAMMES_TABLE, json_body=payload)   # un seul INSERT groupé
+    return jsonify(_programme_docs(rows or [])), 201
 
 
 @app.put("/api/events/<string:event_id>")
 def update_event(event_id):
     data = request.get_json(silent=True) or {}
-    titre = (data.get("titre") or "").strip()
-    contenu = (data.get("contenu") or "").strip()
-    date_str = (data.get("date") or "").strip()
-    heure_str = (data.get("heure") or "").strip() or None
-    lieu = (data.get("lieu") or "").strip()
-    type_val = (data.get("type") or "").strip()
-    departements = data.get("departements") or []
-
-    if not titre or not date_str or not type_val:
-        return jsonify(error="Titre, date et type sont obligatoires."), 400
-
-    valid_types = {"eglise_locale", "district", "federation", "mondiale"}
-    if type_val not in valid_types:
-        return jsonify(error="Type invalide."), 400
-
-    try:
-        date.fromisoformat(date_str)
-    except ValueError:
-        return jsonify(error="Date invalide."), 400
-
-    heure = None
-    if heure_str:
-        try:
-            h, mi = heure_str.split(":")
-            heure = f"{h.zfill(2)}:{mi.zfill(2)}:00"
-        except ValueError:
-            return jsonify(error="Heure invalide."), 400
+    parsed, err = _parse_event(data)
+    if err:
+        return jsonify(error=err), 400
 
     rows = _rest("GET", PROGRAMMES_TABLE, params={"select": "id", "id": f"eq.{event_id}"})
     if not rows:
         return jsonify(error="Programme introuvable."), 404
 
-    departement_ids = [d if isinstance(d, str) else d.get("id") for d in departements]
-
-    rows = _rest("PATCH", PROGRAMMES_TABLE, path=f"?id=eq.{event_id}", json_body={
-        "titre": titre,
-        "contenu": contenu,
-        "date": date_str,
-        "heure": heure,
-        "lieu": lieu,
-        "type": type_val,
-        "departement_ids": departement_ids,
-    })
-    return jsonify(_programme_doc(rows[0]))
+    rows = _rest("PATCH", PROGRAMMES_TABLE, path=f"?id=eq.{event_id}",
+                 json_body={**parsed["fields"], "date": parsed["start"].isoformat()})
+    return jsonify(_programme_docs(rows)[0])
 
 
 @app.delete("/api/events/<string:event_id>")
@@ -321,3 +337,4 @@ def index():
 
 if __name__ == "__main__":
     app.run(debug=True)
+    

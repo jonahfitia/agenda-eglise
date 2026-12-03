@@ -14,3 +14,14 @@ Puis ouvrir http://127.0.0.1:5000
 - Vues : mois, semaine, jour, liste
 
 Les données sont enregistrées dans agenda.db (créé automatiquement).
+
+Daty?
+Titre
+JourFérié? oui/non
+Details 
+Ora (Facultative) ?
+type_programme Fiangonana SDA / Distrika Dist / Region RAN1 / Féderation FMC / Union IOUC / Division SID / Conférence Générale CG?(facultative)
+Toerana ?
+Départements ? liste maromaro no eto 
+Endrika (Fivoriana, Fiofanana, Fandaharana, Fiaraha-mivavaka
+Famangiana, Classe progressive, Lasy)
