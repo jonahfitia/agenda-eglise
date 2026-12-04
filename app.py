@@ -198,13 +198,6 @@ def _parse_event(data):
         except ValueError:
             return None, "Heure de début invalide."
 
-    durée = None
-    duree_val = data.get("durée")
-    if duree_val is not None and duree_val != "":
-        try:
-            durée = f"{int(duree_val)} hours"
-        except (ValueError, type_programmeError):
-            return None, "Durée invalide."
 
     heurefin = None
     hf = (data.get("heurefin") or "").strip() or None
@@ -214,9 +207,6 @@ def _parse_event(data):
             heurefin = f"{h.zfill(2)}:{mi.zfill(2)}:00"
         except ValueError:
             return None, "Heure de fin invalide."
-
-    if durée is not None and (not heuredebut or not heurefin):
-        return None, "Heure de début et heure de fin obligatoires si une durée est définie."
 
     departements = data.get("departements") or []
     return {

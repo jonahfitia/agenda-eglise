@@ -11,7 +11,7 @@ const api = async(method, url, body) => {
     const r = await fetch(url, {
         method,
         headers: {
-            'Content-type_programme': 'application/json'
+            'Content-type': 'application/json'
         },
         body: body ? JSON.stringify(body) : undefined,
     });
@@ -27,6 +27,7 @@ let departements = [];
 const activeDeps = new Set();
 let selectedDeps = new Set();
 let editingEventId = null;
+let infoEvent = null;
 let editingDepId = null;
 let cal = null;
 
@@ -40,7 +41,7 @@ const CATEGORY_LABEL = {
     mondiale: 'Mondiale'
 };
 const CATEGORY_COLOR = {
-    eglise_locale: '#0f766e',
+    eglise_locale: '#0d018b',
     district: '#2563eb',
     region: '#7c3aed',
     federation: '#d97706',
@@ -53,6 +54,7 @@ const type_programme_LABEL = {
     reunion: 'Réunion',
     'fiaraha-mivavaka': 'Fiaraha-mivavaka',
     lasy: 'Lasy',
+    concert: 'Concert',
     autres: 'Autres'
 };
 
@@ -99,15 +101,15 @@ function renderDeptList() {
     }
     c.innerHTML = departements.map(d => {
         const logo = d.logo ?
-            `<img class="dep-logo" src="${esc(d.logo)}" alt="logo">` :
+            `<img class="dep-logo" src="/static/logo/${esc(d.logo)}" alt="logo">` :
             `<div class="dep-logo">${esc((d.nom || '?')[0])}</div>`;
         return `
       <div class="dep-item">
         ${logo}
         <div class="dep-info"><strong>${esc(d.nom)}</strong><small>${esc(d.id)}</small></div>
         <div class="dep-actions">
-          <button type_programme="button" class="icon-btn edit" data-act="edit" data-id="${esc(d.id)}" title="Modifier">✏️</button>
-          <button type_programme="button" class="icon-btn del" data-act="del" data-id="${esc(d.id)}" title="Supprimer">🗑️</button>
+          <button type="button" class="icon-btn edit" data-act="edit" data-id="${esc(d.id)}" title="Modifier">✏️</button>
+          <button type="button" class="icon-btn del" data-act="del" data-id="${esc(d.id)}" title="Supprimer">🗑️</button>
         </div>
       </div>`;
     }).join('');
@@ -132,7 +134,7 @@ function renderDeptChips() {
     });
     $('dep-chips').innerHTML = departements.map(d => `
     <label class="chip ${activeDeps.has(d.id) ? 'selected' : ''}">
-      <input type_programme="checkbox" data-d="${esc(d.id)}" ${activeDeps.has(d.id) ? 'checked' : ''}>
+      <input type="checkbox" data-d="${esc(d.id)}" ${activeDeps.has(d.id) ? 'checked' : ''}>
       ${esc(d.nom)} (${counts[d.id] || 0})
     </label>`).join('');
 }
@@ -279,7 +281,6 @@ function openDlg(ev) {
     $('jourferie').checked = !!ev.jourferie;
     $('lieu').value = ev.lieu || '';
     $('heuredebut').value = ev.heuredebut ? ev.heuredebut.slice(0, 5) : '';
-    $('duree').value = ev.durée != null ? Math.round(ev.durée / 3600) : '';
     $('heurefin').value = ev.heurefin ? ev.heurefin.slice(0, 5) : '';
     $('category').value = ev.category || '';
     $('type_programme').value = ev.type_programme || '';
@@ -289,6 +290,23 @@ function openDlg(ev) {
     resetRecurrence($('date').value);
     $('del').hidden = !editingEventId;
     $('dlg').showModal();
+}
+
+function openInfoDlg(ev) {
+    infoEvent = { id: ev.id, ...ev.extendedProps };
+    const p = ev.extendedProps;
+    $('info-titre').textContent = p.titre || '—';
+    $('info-date').textContent = frDateShort(p.date) || p.date || '—';
+    $('info-lieu').textContent = p.lieu || '—';
+    $('info-hdebut').textContent = p.heuredebut ? p.heuredebut.slice(0, 5) : '—';
+    $('info-hfin').textContent = p.heurefin ? p.heurefin.slice(0, 5) : '—';
+    $('info-cat').textContent = p.categoryLabel || p.category || '—';
+    $('info-type').textContent = p.type_programmeLabel || p.type_programme || '—';
+    $('info-dep').textContent = (p.departements || []).map(d => d.nom).join(', ') || '—';
+    $('info-jourferie').textContent = p.jourferie ? 'Oui' : 'Non';
+    $('info-contenu').textContent = p.contenu || '—';
+    $('info-del').hidden = !infoEvent.id;
+    $('info-dlg').showModal();
 }
 
 $('new').onclick = () => openDlg({
@@ -308,6 +326,28 @@ $('cancel').onclick = () => {
     $('dlg').close();
 };
 
+$('info-close').onclick = () => $('info-dlg').close();
+$('info-cancel').onclick = () => $('info-dlg').close();
+$('info-edit').onclick = () => {
+    $('info-dlg').close();
+    openDlg(infoEvent);
+};
+
+$('info-del').onclick = async() => {
+    if (!confirm('Supprimer cet événement ?')) return;
+    try {
+        await api('DELETE', `/api/events/${infoEvent.id}`);
+        store = store.filter(x => x.id !== infoEvent.id);
+        infoEvent = null;
+        $('info-dlg').close();
+        cal.refetchEvents();
+        renderDeptChips();
+        toast('Événement supprimé');
+    } catch (x) {
+        $('info-err').textContent = x.message;
+    }
+};
+
 $('form').addEventListener('submit', async(e) => {
     e.preventDefault();
     const dateVal = $('date').value;
@@ -322,15 +362,16 @@ $('form').addEventListener('submit', async(e) => {
         jourferie: $('jourferie').checked,
         lieu: $('lieu').value.trim(),
         heuredebut: $('heuredebut').value || null,
-        durée: $('duree').value ? parseFloat($('duree').value) : null,
         heurefin: $('heurefin').value || null,
         category: $('category').value || null,
         type_programme: $('type_programme').value || null,
         departements: Array.from(selectedDeps),
         recurrence: editingEventId ? null : readRecurrence(),
     };
+    console.log(ev);
+    console.log(!ev.titre);
     if (!ev.titre) {
-        $('err').textContent = 'Titre et date sont obligatoires.';
+        $('err').textContent = 'Titre obligatoire.';
         return;
     }
     if (ev.recurrence) {
@@ -416,13 +457,13 @@ const frDate = (iso) => iso ? iso.split('-').reverse().join('/') : '';
 const frDateShort = (iso) => {
     if (!iso) return '';
     const d = new Date(iso + 'T00:00:00');
-    const wd = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'][d.getDay()];
+    const wd = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'][d.getDay()];
     const mo = ['jan', 'fév', 'mar', 'avr', 'mai', 'jun', 'jui', 'aoû', 'sep', 'oct', 'nov', 'déc'][d.getMonth()];
     return `${wd}. ${d.getDate()} ${mo} ${d.getFullYear()}`;
 };
 
 $('rec-week').innerHTML = WD.map((n, i) =>
-    `<label><input type_programme="checkbox" value="${i}">${n.slice(0, 3)}.</label>`).join('');
+    `<label><input type="checkbox" value="${i}">${n.slice(0, 3)}.</label>`).join('');
 $('rec-wd').innerHTML = WD.map((n, i) => `<option value="${i}">${n}</option>`).join('');
 
 function readRecurrence() {
@@ -509,7 +550,7 @@ $('date').addEventListener('change', () => {
 /* ---------- Calendrier ---------- */
 cal = new FullCalendar.Calendar($('cal'), {
     locale: 'fr',
-    firstDay: 1,
+    firstDay: 0,
     height: 'auto',
     initialView: 'dayGridMonth',
     headerToolbar: {
@@ -520,6 +561,11 @@ cal = new FullCalendar.Calendar($('cal'), {
     buttonText: {
         listMonth: 'Liste',
         today: "Aujourd'hui"
+    },
+    dayCellDidMount(info) {
+        if (info.date.getDay() === 6) { // samedi (dimanche=0)
+            info.el.style.backgroundColor = 'var(--sabbath)';
+        }
     },
     dayMaxEvents: true,
     nowIndicator: true,
@@ -541,6 +587,7 @@ cal = new FullCalendar.Calendar($('cal'), {
                     allDay: !e.heuredebut,
                     backgroundColor: color,
                     borderColor: color,
+                    className: e.jourferie ? ['fc-event-ferie'] : [],
                     extendedProps: {
                         titre: e.titre,
                         contenu: e.contenu,
@@ -572,9 +619,7 @@ cal = new FullCalendar.Calendar($('cal'), {
         });
     },
     eventClick(i) {
-        openDlg({...i.event.extendedProps,
-            id: i.event.id
-        });
+        openInfoDlg(i.event);
     },
 });
 cal.render();

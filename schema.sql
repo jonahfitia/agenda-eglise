@@ -31,11 +31,6 @@ create table if not exists programme (
   updated_at timestamptz default now()
 );
 
--- Règle : si durée n'est pas null, heuredebut et heurefin obligatoires
-alter table programme
-  add constraint chk_duree_heure
-  check ((durée is null) or (heuredebut is not null and heurefin is not null));
-
 -- Index pour accélérer les filtres
 create index if not exists idx_programme_date on programme(date);
 create index if not exists idx_programme_category on programme(category);
