@@ -28,6 +28,9 @@
             <button type="button" class="tab" data-tab="departements">
                 Départements
             </button>
+            <button type="button" class="tab" data-tab="liste">
+                Liste
+            </button>
         </nav>
         <div class="actions">
             <button type="button" class="ghost" id="theme" title="Thème">🌓</button>
@@ -61,7 +64,72 @@
             </div>
             <div id="dep-list" class="dep-list"></div>
         </section>
-    </main>
+
+        <section id="section-liste" class="hidden">
+            <div class="liste-head">
+                <div>
+                    <h2>Liste des événements</h2>
+                    <span id="liste-count" class="liste-count">0 événement trouvé</span>
+                </div>
+                <button class="pri" id="new-liste" type="button">Nouvel événement</button>
+            </div>
+
+            <div class="liste-filters">
+                <label class="field">
+                    <span class="lbl">Date</span>
+                    <input type="date" id="filtre-date" />
+                </label>
+                <label class="field">
+                    <span class="lbl">Type Programme</span>
+                    <select id="filtre-type">
+                        <option value="">—</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span class="lbl">Catégorie</span>
+                    <select id="filtre-categorie">
+                        <option value="">—</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span class="lbl">Département</span>
+                    <select id="filtre-departement">
+                        <option value="">—</option>
+                    </select>
+                </label>
+                <button type="button" class="ghost sm" id="filtre-reset">Réinitialiser</button>
+            </div>
+
+            <div class="liste-bulk hidden">
+                <span class="bulk-count" id="bulk-count">0 sélectionné(s)</span>
+                <button type="button" class="dng" id="bulk-del">Supprimer la sélection</button>
+                <button type="button" class="pri" id="bulk-edit">Modifier la sélection</button>
+            </div>
+
+            <div class="liste-wrap">
+                <table class="liste-table">
+                    <thead>
+                        <tr>
+                            <th class="liste-th-check"><input type="checkbox" id="liste-checkall" /></th>
+                            <th>Date</th>
+                            <th>Titre</th>
+                            <th>Département(s)</th>
+                            <th>Catégorie</th>
+                            <th>Type Programme</th>
+                            <th class="liste-th-act">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="liste-body"></tbody>
+                </table>
+                <div id="liste-empty" class="empty">Aucun événement.</div>
+            </div>
+
+            <nav class="liste-pagination" id="liste-pagination">
+                <button type="button" id="liste-prev">Précédent</button>
+                <span id="liste-page-info">Page <span id="liste-page-num">1</span> sur <span id="liste-page-total">1</span></span>
+                <button type="button" id="liste-next">Suivant</button>
+            </nav>
+        </section>
 
     <div id="confirm-sticker" role="status" aria-live="polite"></div>
 

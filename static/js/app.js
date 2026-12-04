@@ -28,6 +28,11 @@ const activeDeps = new Set();
 let selectedDeps = new Set();
 let editingEventId = null;
 let infoEvent = null;
+let listeSelected = new Set();
+let bulkEditQueue = [];
+let listeVisibleIds = new Set();
+let listePage = 1;
+let listePageSize = 10;
 let editingDepId = null;
 let cal = null;
 
@@ -74,6 +79,7 @@ async function loadDepartements() {
         renderDeptChips();
         renderDeptSelector();
         $('status').textContent = `Connecté (${departements.length} départements)`;
+        initListeFilters();
     } catch (e) {
         $('status').textContent = 'Erreur départements : ' + e.message;
         toast('Erreur chargement départements', true);
@@ -85,12 +91,194 @@ async function loadEvents() {
         store = await api('GET', '/api/events');
         cal.refetchEvents();
         renderDeptChips();
+        renderListe();
         toast(`${store.length} événement(s) chargé(s)`);
     } catch (e) {
         $('status').textContent = 'Erreur événements : ' + e.message;
         toast('Erreur chargement événements', true);
     }
 }
+
+/* ---------- Liste : filtres ---------- */
+
+function initListeFilters() {
+    const selType = $('filtre-type');
+    const selCat = $('filtre-categorie');
+    const selDep = $('filtre-departement');
+
+    Object.entries(type_programme_LABEL).forEach(([v, l]) => {
+        selType.add(new Option(l, v));
+    });
+    Object.entries(CATEGORY_LABEL).forEach(([v, l]) => {
+        selCat.add(new Option(l, v));
+    });
+    departements.forEach(d => {
+        selDep.add(new Option(d.nom, d.id));
+    });
+
+    const onChange = () => { listePage = 1; renderListe(); };
+    $('filtre-date').addEventListener('input', onChange);
+    selType.addEventListener('change', onChange);
+    selCat.addEventListener('change', onChange);
+    selDep.addEventListener('change', onChange);
+    $('filtre-reset').onclick = () => {
+        listePage = 1;
+        $('filtre-date').value = '';
+        selType.value = '';
+        selCat.value = '';
+        selDep.value = '';
+        renderListe();
+    };
+}
+
+function updateBulkBar() {
+    const bar = $('liste-bulk');
+    const count = $('bulk-count');
+    if (listeSelected.size > 0) {
+        bar.classList.remove('hidden');
+        count.textContent = `${listeSelected.size} sélectionné(s)`;
+    } else {
+        bar.classList.add('hidden');
+    }
+}
+
+function renderListe() {
+    const dateV = $('filtre-date').value;
+    const typeV = $('filtre-type').value;
+    const catV = $('filtre-categorie').value;
+    const depV = $('filtre-departement').value;
+
+    const filtered = store.filter(e => {
+        if (dateV && e.date !== dateV) return false;
+        if (typeV && e.type_programme !== typeV) return false;
+        if (catV && e.category !== catV) return false;
+        if (depV && !(e.departement_ids || []).includes(depV)) return false;
+        return true;
+    });
+
+    const total = filtered.length;
+    $('liste-count').textContent = total === 0
+        ? 'Aucun événement trouvé'
+        : `${total} événement${total > 1 ? 's' : ''} trouvé${total > 1 ? 's' : ''}`;
+
+    const totalPages = Math.ceil(total / listePageSize) || 1;
+    if (listePage < 1) listePage = 1;
+    if (listePage > totalPages) listePage = totalPages;
+
+    const start = (listePage - 1) * listePageSize;
+    const pageItems = filtered.slice(start, start + listePageSize);
+
+    listeVisibleIds = new Set(pageItems.map(e => e.id));
+
+    const body = $('liste-body');
+    const empty = $('liste-empty');
+    const pagination = $('liste-pagination');
+    if (!total) {
+        body.innerHTML = '';
+        empty.classList.remove('hidden');
+        pagination.classList.add('hidden');
+        $('liste-checkall').checked = false;
+        updateBulkBar();
+        updatePaginationUI(totalPages);
+        return;
+    }
+    empty.classList.add('hidden');
+    pagination.classList.remove('hidden');
+
+    body.innerHTML = pageItems.map(e => {
+        const catLabel = CATEGORY_LABEL[e.category] || e.category || '—';
+        const typeLabel = type_programme_LABEL[e.type_programme] || e.type_programme || '—';
+        const deps = (e.departements || []).map(d => d.nom).join(', ') || '—';
+        const checked = listeSelected.has(e.id) ? 'checked' : '';
+        return `
+        <tr class="${listeSelected.has(e.id) ? 'selected' : ''}">
+            <td class="liste-th-check"><input type="checkbox" class="liste-row-check" data-id="${esc(e.id)}" ${checked} /></td>
+            <td>${frDateShort(e.date)}</td>
+            <td>${esc(e.titre)}</td>
+            <td>${esc(deps)}</td>
+            <td><span class="badge badge-cat">${esc(catLabel)}</span></td>
+            <td><span class="badge badge-type">${esc(typeLabel)}</span></td>
+            <td class="liste-th-act">
+                <div class="liste-act">
+                    <button type="button" class="icon-btn edit" data-act="edit" data-id="${esc(e.id)}" title="Modifier">✏️</button>
+                </div>
+            </td>
+        </tr>`;
+    }).join('');
+
+    const allVisibleSelected = listeVisibleIds.size > 0 && [...listeVisibleIds].every(id => listeSelected.has(id));
+    $('liste-checkall').checked = allVisibleSelected;
+    updateBulkBar();
+    updatePaginationUI(totalPages);
+}
+
+function updatePaginationUI(totalPages) {
+    $('liste-page-num').textContent = listePage;
+    $('liste-page-total').textContent = totalPages;
+    $('liste-prev').disabled = listePage <= 1;
+    $('liste-next').disabled = listePage >= totalPages;
+}
+
+/* ---------- Liste : sélection ---------- */
+
+$('liste-checkall').onclick = () => {
+    const check = $('liste-checkall').checked;
+    if (check) {
+        listeVisibleIds.forEach(id => listeSelected.add(id));
+    } else {
+        listeVisibleIds.forEach(id => listeSelected.delete(id));
+    }
+    renderListe();
+};
+
+$('liste-body').addEventListener('change', (e) => {
+    const cb = e.target.closest('.liste-row-check');
+    if (!cb) return;
+    const id = cb.dataset.id;
+    if (cb.checked) listeSelected.add(id);
+    else listeSelected.delete(id);
+    renderListe();
+});
+
+$('liste-body').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    if (btn.dataset.act === 'edit') {
+        const ev = store.find(x => x.id === btn.dataset.id);
+        if (ev) openDlg(ev);
+    }
+});
+
+$('liste-prev').onclick = () => { listePage--; renderListe(); };
+$('liste-next').onclick = () => { listePage++; renderListe(); };
+
+/* ---------- Liste : actions groupées ---------- */
+
+$('bulk-del').onclick = async() => {
+    const ids = [...listeSelected];
+    if (!ids.length) return;
+    if (!confirm(`Supprimer ${ids.length} événement(s) ?`)) return;
+    try {
+        for (const id of ids) await api('DELETE', `/api/events/${id}`);
+        store = store.filter(x => !listeSelected.has(x.id));
+        listeSelected.clear();
+        $('liste-checkall').checked = false;
+        renderListe();
+        cal.refetchEvents();
+        renderDeptChips();
+        toast(`${ids.length} événement(s) supprimé(s)`);
+    } catch (x) {
+        toast(x.message, true);
+    }
+};
+
+$('bulk-edit').onclick = () => {
+    const ids = [...listeSelected].filter(id => store.find(x => x.id === id));
+    if (!ids.length) return;
+    bulkEditQueue = ids;
+    const first = store.find(x => x.id === bulkEditQueue[0]);
+    if (first) openDlg(first);
+};
 
 /* ---------- Départements : rendu ---------- */
 function renderDeptList() {
@@ -288,7 +476,7 @@ function openDlg(ev) {
     renderDeptSelector();
     $('rec-box').classList.toggle('hidden', !!editingEventId); // pas de répétition en modification
     resetRecurrence($('date').value);
-    $('del').hidden = !editingEventId;
+    $('del').hidden = !editingEventId || bulkEditQueue.length > 0;
     $('dlg').showModal();
 }
 
@@ -319,6 +507,8 @@ $('new').onclick = () => openDlg({
     type_programme: '',
     departements: [],
 });
+
+$('new-liste').onclick = $('new').onclick;
 
 $('cancel').onclick = () => {
     editingEventId = null;
@@ -396,19 +586,39 @@ $('form').addEventListener('submit', async(e) => {
             else store.push(item);
         });
         const n = Array.isArray(created) ? created.length : 1;
-        editingEventId = null;
-        selectedDeps.clear();
-        $('dlg').close();
+
+        if (bulkEditQueue.length && bulkEditQueue[0] === editingEventId) {
+            bulkEditQueue.shift();
+        }
+
+        if (bulkEditQueue.length > 0) {
+            const next = store.find(x => x.id === bulkEditQueue[0]);
+            if (next) openDlg(next);
+            else {
+                bulkEditQueue = [];
+                editingEventId = null;
+                selectedDeps.clear();
+                $('dlg').close();
+            }
+        } else {
+            editingEventId = null;
+            selectedDeps.clear();
+            $('dlg').close();
+        }
+
         cal.refetchEvents();
         renderDeptChips();
-        toast(n > 1 ? `${n} événements créés` : 'Événement enregistré');
+        renderListe();
 
-        if (isCreation && Array.isArray(created) && created.length > 0) {
-            const dates = created.map(item => frDateShort(item.date)).filter(Boolean);
-            const sticker = $('confirm-sticker');
-            sticker.innerHTML = `<strong>Enregistrement réussi — ${n} événement(s) :</strong><br>${dates.join(', ')}`;
-            sticker.classList.add('show');
-            setTimeout(() => sticker.classList.remove('show'), 5000);
+        if (!bulkEditQueue.length) {
+            toast(n > 1 ? `${n} événements créés` : 'Événement enregistré');
+            if (isCreation && Array.isArray(created) && created.length > 0) {
+                const dates = created.map(item => frDateShort(item.date)).filter(Boolean);
+                const sticker = $('confirm-sticker');
+                sticker.innerHTML = `<strong>Enregistrement réussi — ${n} événement(s) :</strong><br>${dates.join(', ')}`;
+                sticker.classList.add('show');
+                setTimeout(() => sticker.classList.remove('show'), 5000);
+            }
         }
     } catch (x) {
         $('err').textContent = x.message;
@@ -631,7 +841,9 @@ document.querySelectorAll('.tab').forEach(tab => {
         tab.classList.add('active');
         $('section-calendrier').classList.toggle('hidden', tab.dataset.tab !== 'calendrier');
         $('section-departements').classList.toggle('hidden', tab.dataset.tab !== 'departements');
+        $('section-liste').classList.toggle('hidden', tab.dataset.tab !== 'liste');
         if (tab.dataset.tab === 'calendrier') cal.updateSize();
+        if (tab.dataset.tab === 'liste') renderListe();
     });
 });
 
