@@ -1,27 +1,28 @@
-# Mon agenda (Flask + SQLite + FullCalendar)
+# Agenda Église (HTML/CSS/JS + Supabase)
+
+Site statique : aucun serveur Flask requis. Ouvrir `index.html` directement dans le navigateur (ou via un serveur statique).
 
 ## Lancer
-    pip install -r requirements.txt
-    python app.py
-Puis ouvrir http://127.0.0.1:5000
+Ouvrir `index.html` dans le navigateur, ou servir le dossier avec un serveur statique :
+```bash
+python -m http.server 8000
+# puis http://127.0.0.1:8000
+```
 
-(Connexion internet requise pour charger FullCalendar et la police depuis un CDN.)
+## Configuration
+Les clés Supabase sont dans `static/js/config.js` :
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY` (clé publique, utilisable côté client)
 
-## Utilisation
-- Cliquer ou glisser sur une date : ajouter un programme
-- Cliquer sur un programme : modifier ou supprimer
-- Glisser-déposer ou étirer un programme : changer l'horaire
-- Vues : mois, semaine, jour, liste
+La clé secrète (`SUPABASE_SECRET_KEY`) n'est **jamais** exposée côté client.
 
-Les données sont enregistrées dans agenda.db (créé automatiquement).
+## Structure
+- `index.html` — point d'entrée
+- `static/css/style.css` — styles
+- `static/js/config.js` — configuration Supabase
+- `static/js/app.js` — logique application (appels Supabase REST + récurrence en JS)
+- `static/logo/` — logos des départements
+- `schema.sql` — schéma Supabase à exécuter une fois dans l'éditeur SQL
 
-Daty?
-Titre
-JourFérié? oui/non
-Details 
-Ora (Facultative) ?
-type_programme Fiangonana SDA / Distrika Dist / Region RAN1 / Féderation FMC / Union IOUC / Division SID / Conférence Générale CG?(facultative)
-Toerana ?
-Départements ? liste maromaro no eto 
-Endrika (Fivoriana, Fiofanana, Fandaharana, Fiaraha-mivavaka
-Famangiana, Classe progressive, Lasy)
+## Données
+Les événements et départements sont lus/écrits directement sur l'API REST Supabase (`rest/v1/departement` et `rest/v1/programme`).

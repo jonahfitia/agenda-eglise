@@ -1084,6 +1084,14 @@
     background-color: var(--today) !important;
 }
 
+/* Jours fériés : fond identique au samedi */
+.fc .fc-daygrid-day.fc-day-ferie,
+.fc .fc-timegrid-col.fc-day-ferie,
+.fc .fc-list-day.fc-day-ferie,
+.fc .fc-list-day-side-text.fc-day-ferie {
+    background-color: var(--today) !important;
+}
+
 /* Événements jour férié */
 .fc .fc-event-ferie {
     background-color: #dc2626 !important;
@@ -1387,3 +1395,68 @@
         gap: 10px;
     }
 }
+
+/* ---------- Section Configuration ---------- */
+
+.config-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.config-head h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+.config-tab-nav {
+    display: flex;
+    gap: 6px;
+    background: var(--bg);
+    border-radius: 8px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    margin-bottom: 16px;
+}
+
+.config-tab {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    padding: 6px 14px;
+    font-size: .85rem;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all .2s;
+}
+
+.config-tab:hover {
+    background: var(--panel);
+    color: var(--ink);
+}
+
+.config-tab.active {
+    background: var(--panel);
+    color: var(--accent);
+    box-shadow: var(--shadow);
+}
+
+.config-panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 20px;
+}
+
+.config-panel.hidden {
+    display: none;
+}
+
+.config-panel .dep-head {
+    margin-bottom: 16px;
+}
+

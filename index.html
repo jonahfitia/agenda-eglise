@@ -5,11 +5,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>SDA Anjeva – Agenda</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+    <link rel="stylesheet" href="static/css/style.css" />
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/locales-all.global.min.js"></script>
-    <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+    <script src="static/js/config.js"></script>
+    <script src="static/js/app.js" defer></script>
 </head>
 
 <body>
@@ -25,11 +25,11 @@
             <button type="button" class="tab active" data-tab="calendrier">
                 Calendrier
             </button>
-            <button type="button" class="tab" data-tab="departements">
-                Départements
-            </button>
             <button type="button" class="tab" data-tab="liste">
                 Liste
+            </button>
+            <button type="button" class="tab" data-tab="configuration">
+                Configuration
             </button>
         </nav>
         <div class="actions">
@@ -53,16 +53,6 @@
                 </button>
             </aside>
             <div id="cal"></div>
-        </section>
-
-        <section id="section-departements" class="hidden">
-            <div class="dep-head">
-                <h2>Départements</h2>
-                <button class="pri" id="new-dep" type="button">
-                    Nouveau département
-                </button>
-            </div>
-            <div id="dep-list" class="dep-list"></div>
         </section>
 
         <section id="section-liste" class="hidden">
@@ -129,6 +119,40 @@
                 <span id="liste-page-info">Page <span id="liste-page-num">1</span> sur <span id="liste-page-total">1</span></span>
                 <button type="button" id="liste-next">Suivant</button>
             </nav>
+        </section>
+
+        <section id="section-configuration" class="hidden">
+            <div class="config-head">
+                <h2>Configuration</h2>
+            </div>
+            <nav class="config-tab-nav">
+                <button type="button" class="config-tab active" data-config="departements">
+                    Départements
+                </button>
+                <button type="button" class="config-tab" data-config="types">
+                    Types de programme
+                </button>
+            </nav>
+
+            <div id="config-departements" class="config-panel">
+                <div class="dep-head">
+                    <h2>Départements</h2>
+                    <button class="pri" id="new-dep" type="button">
+                        Nouveau département
+                    </button>
+                </div>
+                <div id="dep-list" class="dep-list"></div>
+            </div>
+
+            <div id="config-types" class="config-panel hidden">
+                <div class="dep-head">
+                    <h2>Types de programme</h2>
+                    <button class="pri" id="new-type" type="button">
+                        Nouveau type
+                    </button>
+                </div>
+                <div id="type-list" class="dep-list"></div>
+            </div>
         </section>
 
     <div id="confirm-sticker" role="status" aria-live="polite"></div>
@@ -422,6 +446,33 @@
                     </button>
                     <span class="sp"></span>
                     <button type="button" class="ghost" id="dep-cancel">Annuler</button>
+                    <button type="submit" class="pri">Enregistrer</button>
+                </div>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="type-dlg" aria-labelledby="type-dt">
+        <form id="type-form" method="dialog">
+            <header class="dlg-head">
+                <div>
+                    <h2 id="type-dt">Nouveau type de programme</h2>
+                    <p class="dialog-sub" id="type-dt-sub"></p>
+                </div>
+            </header>
+            <div class="dlg-body">
+                <label>Nom
+                    <input type="text" id="type-nom" required maxlength="100" />
+                </label>
+                <p id="type-err" role="alert"></p>
+            </div>
+            <footer class="dlg-foot">
+                <div class="act">
+                    <button type="button" class="dng" id="type-del" hidden>
+                        Supprimer
+                    </button>
+                    <span class="sp"></span>
+                    <button type="button" class="ghost" id="type-cancel">Annuler</button>
                     <button type="submit" class="pri">Enregistrer</button>
                 </div>
             </footer>

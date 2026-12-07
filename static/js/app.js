@@ -7,23 +7,33 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({
     "'": '&#39;'
 }[c]));
 
-const api = async(method, url, body) => {
+const api = async (method, path, body) => {
+    const url = `${SUPABASE_URL}/rest/v1/${path}`;
     const r = await fetch(url, {
         method,
         headers: {
-            'Content-type': 'application/json'
+            'apikey': SUPABASE_PUBLISHABLE_KEY,
+            'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'return=representation',
         },
         body: body ? JSON.stringify(body) : undefined,
     });
     if (!r.ok) {
         const d = await r.json().catch(() => ({}));
-        throw new Error(d.error || 'Une erreur est survenue.');
+        throw new Error(d.error || d.message || 'Une erreur est survenue.');
     }
-    return r.status === 204 ? null : r.json();
+    if (r.status === 204) return null;
+    const text = await r.text();
+    if (!text) return null;
+    return JSON.parse(text);
 };
 
 let store = [];
+let ferieDates = new Set();
 let departements = [];
+let typesProgramme = [];
+let depById = new Map();
 const activeDeps = new Set();
 let selectedDeps = new Set();
 let editingEventId = null;
@@ -71,10 +81,96 @@ function toast(msg, isError = false) {
     toast.timer = setTimeout(() => t.classList.remove('show', 'error'), 3500);
 }
 
+/* ---------- Récurrence (JS, remplace dateutil.rrule) ---------- */
+const MAX_OCC = 366;
+const DEFAULT_SPAN_DAYS = 730;
+
+function pad2(n) { return String(n).padStart(2, '0'); }
+function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function isoDate(d) { return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; }
+function addDays(d, n) { const r = new Date(d); r.setDate(r.getDate() + n); return startOfDay(r); }
+function addMonths(d, n) {
+    const r = new Date(d.getFullYear(), d.getMonth() + n, d.getDate());
+    const last = new Date(r.getFullYear(), r.getMonth() + 1, 0).getDate();
+    if (r.getDate() > last) r.setDate(last);
+    return startOfDay(r);
+}
+function addYears(d, n) { return addMonths(d, n * 12); }
+function getDayPy(d) { return (d.getDay() + 6) % 7; } // 0 = lundi
+
+function nthWeekdayOfMonth(year, month, wd, nth) {
+    const first = new Date(year, month, 1);
+    const firstWd = getDayPy(first);
+    let day;
+    if (nth === -1) {
+        const last = new Date(year, month + 1, 0);
+        const lastWd = getDayPy(last);
+        const off = (wd - lastWd + 7) % 7;
+        day = last.getDate() - off;
+        if (day < 1) day += 7;
+    } else {
+        const off = (wd - firstWd + 7) % 7;
+        day = 1 + off + (nth - 1) * 7;
+        const lastDay = new Date(year, month + 1, 0).getDate();
+        if (day > lastDay) return null;
+    }
+    return day;
+}
+
+function expandDates(start, rec) {
+    if (!rec || rec.freq === 'none') return [isoDate(startOfDay(new Date(start)))];
+    const freq = rec.freq;
+    const interval = Math.max(1, parseInt(rec.interval) || 1);
+    const results = [];
+    let current = startOfDay(new Date(start));
+    const until = rec.end && rec.end.type_programme === 'until' && rec.end.until
+        ? startOfDay(new Date(rec.end.until)) : null;
+    const countLimit = rec.end && rec.end.type_programme === 'count'
+        ? Math.min(Math.max(1, parseInt(rec.end.count) || 1), MAX_OCC) : MAX_OCC;
+    const stopLimit = until || addDays(current, DEFAULT_SPAN_DAYS);
+    let emitted = 0;
+    while (emitted < countLimit && current <= stopLimit) {
+        results.push(isoDate(current));
+        emitted++;
+        let next = null;
+        if (freq === 'daily') {
+            next = addDays(current, interval);
+        } else if (freq === 'weekly') {
+            const byweekday = rec.byweekday || [getDayPy(current)];
+            let found = null;
+            for (let i = 1; i <= interval * 7 + 7; i++) {
+                const cand = addDays(current, i);
+                if (byweekday.includes(getDayPy(cand))) { found = cand; break; }
+            }
+            next = found;
+        } else if (freq === 'monthly') {
+            if (rec.monthly_mode === 'nth') {
+                const nth = parseInt(rec.nth) || 1;
+                const wd = parseInt(rec.weekday) || getDayPy(current);
+                const base = addMonths(current, interval);
+                const day = nthWeekdayOfMonth(base.getFullYear(), base.getMonth(), wd, nth);
+                next = day !== null ? new Date(base.getFullYear(), base.getMonth(), day) : null;
+            } else {
+                const day = current.getDate();
+                const base = addMonths(current, interval);
+                const last = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+                next = new Date(base.getFullYear(), base.getMonth(), Math.min(day, last));
+            }
+        } else if (freq === 'yearly') {
+            next = addYears(current, interval);
+        }
+        if (!next || next <= current || next > stopLimit) break;
+        current = next;
+    }
+    if (results.length === 0) throw new Error('Cette répétition ne génère aucune date.');
+    return results;
+}
+
 /* ---------- Chargement ---------- */
 async function loadDepartements() {
     try {
-        departements = await api('GET', '/api/departements');
+        departements = await api('GET', 'departement?order=nom.asc');
+        depById = new Map(departements.map(d => [d.id, d]));
         renderDeptList();
         renderDeptChips();
         renderDeptSelector();
@@ -86,10 +182,26 @@ async function loadDepartements() {
     }
 }
 
+async function loadTypesProgramme() {
+    try {
+        typesProgramme = await api('GET', 'type_programme?order=nom.asc');
+        console.log(typesProgramme);
+        renderTypesList();
+        renderTypeSelector();
+        initListeFilters();
+        toast(`${typesProgramme.length} type(s) de programme chargé(s)`);
+    } catch (e) {
+        $('status').textContent = 'Erreur types de programme : ' + e.message;
+        toast('Erreur chargement types de programme', true);
+    }
+}
+
 async function loadEvents() {
     try {
-        store = await api('GET', '/api/events');
+        store = await api('GET', 'programme?order=date.asc');
+        ferieDates = new Set(store.filter(e => e.jourferie).map(e => e.date));
         cal.refetchEvents();
+        cal.render();
         renderDeptChips();
         renderListe();
         toast(`${store.length} événement(s) chargé(s)`);
@@ -106,8 +218,8 @@ function initListeFilters() {
     const selCat = $('filtre-categorie');
     const selDep = $('filtre-departement');
 
-    Object.entries(type_programme_LABEL).forEach(([v, l]) => {
-        selType.add(new Option(l, v));
+    typesProgramme.forEach(t => {
+        selType.add(new Option(t.nom, t.id));
     });
     Object.entries(CATEGORY_LABEL).forEach(([v, l]) => {
         selCat.add(new Option(l, v));
@@ -135,10 +247,10 @@ function updateBulkBar() {
     const bar = $('liste-bulk');
     const count = $('bulk-count');
     if (listeSelected.size > 0) {
-        bar.classList.remove('hidden');
+        bar?.classList.remove('hidden');
         count.textContent = `${listeSelected.size} sélectionné(s)`;
     } else {
-        bar.classList.add('hidden');
+        bar?.classList.add('hidden');
     }
 }
 
@@ -175,20 +287,21 @@ function renderListe() {
     const pagination = $('liste-pagination');
     if (!total) {
         body.innerHTML = '';
-        empty.classList.remove('hidden');
-        pagination.classList.add('hidden');
+        empty?.classList.remove('hidden');
+        pagination?.classList.add('hidden');
         $('liste-checkall').checked = false;
         updateBulkBar();
         updatePaginationUI(totalPages);
         return;
     }
-    empty.classList.add('hidden');
-    pagination.classList.remove('hidden');
+    empty?.classList.add('hidden');
+    pagination?.classList.remove('hidden');
 
     body.innerHTML = pageItems.map(e => {
         const catLabel = CATEGORY_LABEL[e.category] || e.category || '—';
-        const typeLabel = type_programme_LABEL[e.type_programme] || e.type_programme || '—';
-        const deps = (e.departements || []).map(d => d.nom).join(', ') || '—';
+        const typeObj = typesProgramme.find(t => t.id === e.type_programme);
+        const typeLabel = typeObj ? typeObj.nom : (type_programme_LABEL[e.type_programme] || e.type_programme || '—');
+        const deps = (e.departement_ids || []).map(id => depById.get(id)?.nom).join(', ') || '—';
         const checked = listeSelected.has(e.id) ? 'checked' : '';
         return `
         <tr class="${listeSelected.has(e.id) ? 'selected' : ''}">
@@ -259,7 +372,7 @@ $('bulk-del').onclick = async() => {
     if (!ids.length) return;
     if (!confirm(`Supprimer ${ids.length} événement(s) ?`)) return;
     try {
-        for (const id of ids) await api('DELETE', `/api/events/${id}`);
+        for (const id of ids) await api('DELETE', `programme?id=eq.${id}`);
         store = store.filter(x => !listeSelected.has(x.id));
         listeSelected.clear();
         $('liste-checkall').checked = false;
@@ -289,7 +402,7 @@ function renderDeptList() {
     }
     c.innerHTML = departements.map(d => {
         const logo = d.logo ?
-            `<img class="dep-logo" src="/static/logo/${esc(d.logo)}" alt="logo">` :
+            `<img class="dep-logo" src="static/logo/${esc(d.logo)}" alt="logo">` :
             `<div class="dep-logo">${esc((d.nom || '?')[0])}</div>`;
         return `
       <div class="dep-item">
@@ -312,12 +425,11 @@ function renderDeptList() {
 }
 
 function renderDeptChips() {
-    // Compter le nombre de jours (événements) liés à chaque département
     const counts = {};
     departements.forEach(d => counts[d.id] = 0);
     store.forEach(e => {
-        (e.departements || []).forEach(d => {
-            if (counts[d.id] !== undefined) counts[d.id]++;
+        (e.departement_ids || []).forEach(id => {
+            if (counts[id] !== undefined) counts[id]++;
         });
     });
     $('dep-chips').innerHTML = departements.map(d => `
@@ -330,7 +442,7 @@ function renderDeptChips() {
 function syncChipInputs() {
     document.querySelectorAll('#dep-chips input').forEach(i => {
         i.checked = activeDeps.has(i.dataset.d);
-        i.parentElement.classList.toggle('selected', i.checked);
+        i.parentElement?.classList.toggle('selected', i.checked);
     });
 }
 
@@ -340,7 +452,36 @@ function renderDeptSelector() {
     ).join('');
 }
 
-/* ---------- Départements : événements (délégation, attachés une seule fois) ---------- */
+function renderTypesList() {
+    const c = $('type-list');
+    console.log(typesProgramme);
+    if (!typesProgramme.length) {
+        c.innerHTML = '<div class="empty"><p>Aucun type de programme pour le moment.</p></div>';
+        return;
+    }
+    c.innerHTML = typesProgramme.map(t => `
+      <div class="dep-item">
+        <div class="dep-info"><strong>${esc(t.nom)}</strong><small>${esc(t.id)}</small></div>
+        <div class="dep-actions">
+          <button type="button" class="icon-btn edit" data-act="edit" data-id="${esc(t.id)}" title="Modifier">✏️</button>
+          <button type="button" class="icon-btn del" data-act="del" data-id="${esc(t.id)}" title="Supprimer">🗑️</button>
+        </div>
+      </div>`).join('');
+}
+
+function renderTypeSelector() {
+    const sel = $('type_programme');
+    const current = sel.value;
+    sel.innerHTML = '<option value="">—</option>';
+    typesProgramme.forEach(t => {
+        sel.add(new Option(t.nom, t.id));
+    });
+    if (current && typesProgramme.some(t => t.id === current)) {
+        sel.value = current;
+    }
+}
+
+/* ---------- Départements : événements ---------- */
 $('dep-chips').addEventListener('change', (e) => {
     const id = e.target.dataset.d;
     if (!id) return;
@@ -390,7 +531,7 @@ function openDepDialog(id) {
 async function deleteDep(id) {
     if (!confirm('Supprimer ce département ?')) return;
     try {
-        await api('DELETE', `/api/departements/${id}`);
+        await api('DELETE', `departement?id=eq.${id}`);
         activeDeps.delete(id);
         await loadDepartements();
         loadEvents();
@@ -424,11 +565,11 @@ $('dep-form').addEventListener('submit', async(e) => {
         return;
     }
     try {
-        if (editingDepId) await api('PUT', `/api/departements/${editingDepId}`, {
+        if (editingDepId) await api('PATCH', `departement?id=eq.${editingDepId}`, {
             nom,
             logo
         });
-        else await api('POST', '/api/departements', {
+        else await api('POST', 'departement', {
             nom,
             logo
         });
@@ -445,7 +586,7 @@ $('dep-form').addEventListener('submit', async(e) => {
 $('dep-del').onclick = async() => {
     if (!confirm('Supprimer ce département ?')) return;
     try {
-        await api('DELETE', `/api/departements/${editingDepId}`);
+        await api('DELETE', `departement?id=eq.${editingDepId}`);
         activeDeps.delete(editingDepId);
         $('dep-dlg').close();
         editingDepId = null;
@@ -456,6 +597,92 @@ $('dep-del').onclick = async() => {
         $('dep-err').textContent = x.message;
     }
 };
+
+/* ---------- Types de programme ---------- */
+let editingTypeId = null;
+
+function openTypeDialog(id) {
+    const t = typesProgramme.find(x => x.id === id);
+    if (!t) return;
+    editingTypeId = id;
+    $('type-dt').textContent = 'Modifier le type de programme';
+    $('type-dt-sub').textContent = 'Modifiez le nom du type de programme.';
+    $('type-nom').value = t.nom;
+    $('type-del').hidden = false;
+    $('type-err').textContent = '';
+    $('type-dlg').showModal();
+}
+
+async function deleteType(id) {
+    if (!confirm('Supprimer ce type de programme ?')) return;
+    try {
+        await api('DELETE', `type_programme?id=eq.${id}`);
+        await loadTypesProgramme();
+        loadEvents();
+        toast('Type de programme supprimé');
+    } catch (e) {
+        toast(e.message, true);
+    }
+}
+
+$('new-type').onclick = () => {
+    editingTypeId = null;
+    $('type-dt').textContent = 'Nouveau type de programme';
+    $('type-dt-sub').textContent = 'Créez un nouveau type de programme.';
+    $('type-nom').value = '';
+    $('type-del').hidden = true;
+    $('type-err').textContent = '';
+    $('type-dlg').showModal();
+};
+$('type-cancel').onclick = () => {
+    editingTypeId = null;
+    $('type-dlg').close();
+};
+
+$('type-form').addEventListener('submit', async(e) => {
+    e.preventDefault();
+    const nom = $('type-nom').value.trim();
+    if (!nom) {
+        $('type-err').textContent = 'Le nom est obligatoire.';
+        return;
+    }
+    try {
+        if (editingTypeId) await api('PATCH', `type_programme?id=eq.${editingTypeId}`, {
+            nom
+        });
+        else await api('POST', 'type_programme', {
+            nom
+        });
+        $('type-dlg').close();
+        editingTypeId = null;
+        await loadTypesProgramme();
+        loadEvents();
+        toast('Type de programme enregistré');
+    } catch (x) {
+        $('type-err').textContent = x.message;
+    }
+});
+
+$('type-del').onclick = async() => {
+    if (!confirm('Supprimer ce type de programme ?')) return;
+    try {
+        await api('DELETE', `type_programme?id=eq.${editingTypeId}`);
+        $('type-dlg').close();
+        editingTypeId = null;
+        await loadTypesProgramme();
+        loadEvents();
+        toast('Type de programme supprimé');
+    } catch (x) {
+        $('type-err').textContent = x.message;
+    }
+};
+
+$('type-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    if (btn.dataset.act === 'edit') openTypeDialog(btn.dataset.id);
+    else deleteType(btn.dataset.id);
+});
 
 /* ---------- Événements : dialogue ---------- */
 function openDlg(ev) {
@@ -472,9 +699,11 @@ function openDlg(ev) {
     $('heurefin').value = ev.heurefin ? ev.heurefin.slice(0, 5) : '';
     $('category').value = ev.category || '';
     $('type_programme').value = ev.type_programme || '';
-    selectedDeps = new Set((ev.departements || []).map(d => d.id));
+    renderTypeSelector();
+    $('type_programme').value = ev.type_programme || '';
+    selectedDeps = new Set(ev.departement_ids || []);
     renderDeptSelector();
-    $('rec-box').classList.toggle('hidden', !!editingEventId); // pas de répétition en modification
+    $('rec-box')?.classList.toggle('hidden', !!editingEventId);
     resetRecurrence($('date').value);
     $('del').hidden = !editingEventId || bulkEditQueue.length > 0;
     $('dlg').showModal();
@@ -490,7 +719,7 @@ function openInfoDlg(ev) {
     $('info-hfin').textContent = p.heurefin ? p.heurefin.slice(0, 5) : '—';
     $('info-cat').textContent = p.categoryLabel || p.category || '—';
     $('info-type').textContent = p.type_programmeLabel || p.type_programme || '—';
-    $('info-dep').textContent = (p.departements || []).map(d => d.nom).join(', ') || '—';
+    $('info-dep').textContent = (p.departement_ids || []).map(id => depById.get(id)?.nom).join(', ') || '—';
     $('info-jourferie').textContent = p.jourferie ? 'Oui' : 'Non';
     $('info-contenu').textContent = p.contenu || '—';
     $('info-del').hidden = !infoEvent.id;
@@ -505,7 +734,7 @@ $('new').onclick = () => openDlg({
     lieu: '',
     category: '',
     type_programme: '',
-    departements: [],
+    departement_ids: [],
 });
 
 $('new-liste').onclick = $('new').onclick;
@@ -526,7 +755,7 @@ $('info-edit').onclick = () => {
 $('info-del').onclick = async() => {
     if (!confirm('Supprimer cet événement ?')) return;
     try {
-        await api('DELETE', `/api/events/${infoEvent.id}`);
+        await api('DELETE', `programme?id=eq.${infoEvent.id}`);
         store = store.filter(x => x.id !== infoEvent.id);
         infoEvent = null;
         $('info-dlg').close();
@@ -558,8 +787,6 @@ $('form').addEventListener('submit', async(e) => {
         departements: Array.from(selectedDeps),
         recurrence: editingEventId ? null : readRecurrence(),
     };
-    console.log(ev);
-    console.log(!ev.titre);
     if (!ev.titre) {
         $('err').textContent = 'Titre obligatoire.';
         return;
@@ -577,9 +804,25 @@ $('form').addEventListener('submit', async(e) => {
     }
     try {
         const isCreation = !editingEventId;
-        const created = isCreation ?
-            await api('POST', '/api/events', ev) :
-            await api('PUT', `/api/events/${editingEventId}`, ev);
+        let created;
+        const base = {
+            titre: ev.titre,
+            jourferie: ev.jourferie,
+            contenu: ev.contenu,
+            lieu: ev.lieu,
+            heuredebut: ev.heuredebut,
+            heurefin: ev.heurefin,
+            category: ev.category,
+            type_programme: ev.type_programme,
+            departement_ids: ev.departements,
+        };
+        if (isCreation) {
+            const dates = expandDates(new Date(dateVal), ev.recurrence);
+            const payload = dates.map(d => ({ ...base, date: d }));
+            created = await api('POST', 'programme', payload);
+        } else {
+            created = await api('PATCH', `programme?id=eq.${editingEventId}`, { ...base, date: dateVal });
+        }
         (Array.isArray(created) ? created : [created]).forEach(item => {
             const i = store.findIndex(x => x.id === item.id);
             if (i >= 0) store[i] = item;
@@ -616,8 +859,8 @@ $('form').addEventListener('submit', async(e) => {
                 const dates = created.map(item => frDateShort(item.date)).filter(Boolean);
                 const sticker = $('confirm-sticker');
                 sticker.innerHTML = `<strong>Enregistrement réussi — ${n} événement(s) :</strong><br>${dates.join(', ')}`;
-                sticker.classList.add('show');
-                setTimeout(() => sticker.classList.remove('show'), 5000);
+                sticker?.classList.add('show');
+                setTimeout(() => sticker?.classList.remove('show'), 5000);
             }
         }
     } catch (x) {
@@ -628,7 +871,7 @@ $('form').addEventListener('submit', async(e) => {
 $('del').onclick = async() => {
     if (!confirm('Supprimer cet événement ?')) return;
     try {
-        await api('DELETE', `/api/events/${editingEventId}`);
+        await api('DELETE', `programme?id=eq.${editingEventId}`);
         store = store.filter(x => x.id !== editingEventId);
         editingEventId = null;
         selectedDeps.clear();
@@ -642,7 +885,7 @@ $('del').onclick = async() => {
 };
 
 /* ---------- Répétition dynamique ---------- */
-const WD = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche']; // 0 = lundi
+const WD = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const UNIT = {
     daily: 'jour(s)',
     weekly: 'semaine(s)',
@@ -715,9 +958,9 @@ function recSummary() {
 
 function refreshRec() {
     const f = $('rec-freq').value;
-    $('rec-opts').classList.toggle('hidden', f === 'none');
-    $('rec-week').classList.toggle('hidden', f !== 'weekly');
-    $('rec-month').classList.toggle('hidden', f !== 'monthly');
+    $('rec-opts')?.classList.toggle('hidden', f === 'none');
+    $('rec-week')?.classList.toggle('hidden', f !== 'weekly');
+    $('rec-month')?.classList.toggle('hidden', f !== 'monthly');
     $('rec-unit').textContent = UNIT[f] || '';
     const day = parseInt(($('date').value || '').slice(8), 10);
     $('rec-mm-day').textContent = `Le ${day || '…'} de chaque mois`;
@@ -736,7 +979,6 @@ function resetRecurrence(iso) {
     refreshRec();
 }
 
-// Pré-sélectionne le jour de la semaine / le rang (ex. 1er samedi) de la date choisie
 function prefillRecFromDate(iso) {
     if (!iso) return;
     const wd = wdOf(iso);
@@ -773,8 +1015,11 @@ cal = new FullCalendar.Calendar($('cal'), {
         today: "Aujourd'hui"
     },
     dayCellDidMount(info) {
-        if (info.date.getDay() === 6) { // samedi (dimanche=0)
+        if (info.date.getDay() === 6) {
             info.el.style.backgroundColor = 'var(--sabbath)';
+        }
+        if (ferieDates.has(info.dateStr)) {
+            info.el.classList.add('fc-day-ferie');
         }
     },
     dayMaxEvents: true,
@@ -783,7 +1028,7 @@ cal = new FullCalendar.Calendar($('cal'), {
         events(info, ok) {
             const filtered = store.filter(e => {
                 if (activeDeps.size === 0) return true;
-                return (e.departements || []).some(d => activeDeps.has(d.id));
+                return (e.departement_ids || []).some(id => activeDeps.has(id));
             });
             ok(filtered.map(e => {
                 const color = CATEGORY_COLOR[e.category] || CATEGORY_COLOR.eglise_locale;
@@ -810,7 +1055,7 @@ cal = new FullCalendar.Calendar($('cal'), {
                         type_programme: e.type_programme,
                         categoryLabel: CATEGORY_LABEL[e.category] || e.category,
                         type_programmeLabel: type_programme_LABEL[e.type_programme] || e.type_programme,
-                        departements: e.departements || [],
+                        departement_ids: e.departement_ids || [],
                     },
                 };
             }));
@@ -825,7 +1070,7 @@ cal = new FullCalendar.Calendar($('cal'), {
             lieu: '',
             category: '',
             type_programme: '',
-            departements: [],
+            departement_ids: [],
         });
     },
     eventClick(i) {
@@ -839,11 +1084,21 @@ document.querySelectorAll('.tab').forEach(tab => {
     tab.addEventListener('click', () => {
         document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
         tab.classList.add('active');
-        $('section-calendrier').classList.toggle('hidden', tab.dataset.tab !== 'calendrier');
-        $('section-departements').classList.toggle('hidden', tab.dataset.tab !== 'departements');
-        $('section-liste').classList.toggle('hidden', tab.dataset.tab !== 'liste');
+        $('section-calendrier')?.classList.toggle('hidden', tab.dataset.tab !== 'calendrier');
+        $('section-liste')?.classList.toggle('hidden', tab.dataset.tab !== 'liste');
+        $('section-configuration')?.classList.toggle('hidden', tab.dataset.tab !== 'configuration');
         if (tab.dataset.tab === 'calendrier') cal.updateSize();
         if (tab.dataset.tab === 'liste') renderListe();
+    });
+});
+
+/* ---------- Sous-onglets Configuration ---------- */
+document.querySelectorAll('.config-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+        document.querySelectorAll('.config-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        $('config-departements')?.classList.toggle('hidden', tab.dataset.config !== 'departements');
+        $('config-types')?.classList.toggle('hidden', tab.dataset.config !== 'types');
     });
 });
 
@@ -866,6 +1121,6 @@ document.querySelectorAll('.tab').forEach(tab => {
 })();
 
 /* ---------- Démarrage ---------- */
-loadDepartements().then(loadEvents).catch(e => {
+loadDepartements().then(loadTypesProgramme).then(loadEvents).catch(e => {
     $('status').textContent = 'Erreur : ' + e.message;
 });
