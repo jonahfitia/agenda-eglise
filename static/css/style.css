@@ -329,11 +329,30 @@
                  border-color: var(--muted)
              }
              
-             .dep-chip.selected {
-                 background: var(--accent);
-                 border-color: var(--accent);
-                 color: var(--on-accent)
-             }
+.dep-chip.selected {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent)
+}
+
+/* Selects filtres calendrier (aside) */
+
+.cal-select {
+    width: 100%;
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink);
+    font: inherit;
+    font-size: .9rem;
+    margin-top: 6px;
+}
+
+.cal-select option {
+    padding: 5px 8px;
+}
              /* Départements */
              
              .dep-list {
@@ -1240,6 +1259,16 @@
     margin-bottom: 4px;
 }
 
+.liste-filters .mois-annee {
+    display: flex;
+    gap: 6px;
+}
+
+.liste-filters .mois-annee select {
+    flex: 1;
+    min-width: 0;
+}
+
 .liste-filters select,
 .liste-filters input[type="date"] {
     width: 100%;
@@ -1338,6 +1367,83 @@
 .liste-act button {
     width: 30px;
     height: 30px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+}
+
+#liste-empty {
+    grid-column: 1/-1;
+    padding: 24px;
+    text-align: center;
+    color: var(--muted);
+    font-size: .9rem;
+}
+
+.liste-cards {
+    display: grid;
+    gap: 12px;
+    padding: 0;
+    grid-template-columns: 1fr;
+}
+
+@media (min-width: 600px) {
+    .liste-cards { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1024px) {
+    .liste-cards { grid-template-columns: repeat(4, 1fr); }
+}
+
+.liste-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s;
+}
+
+.liste-card:hover {
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+    transform: translateY(-2px);
+}
+
+.liste-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.liste-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .78rem;
+    color: var(--muted);
+    flex-wrap: wrap;
+}
+
+.liste-card-meta time {
+    font-weight: 600;
+    color: var(--accent);
+    white-space: nowrap;
+}
+
+.liste-card-title {
+    margin: 0;
+    font-size: 1.05rem;
+    line-height: 1.25;
+}
+
+.liste-card .icon-btn.edit {
+    align-self: flex-start;
+    width: 34px;
+    height: 34px;
     padding: 0;
     display: flex;
     align-items: center;

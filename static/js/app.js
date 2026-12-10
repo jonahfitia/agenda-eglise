@@ -34,7 +34,9 @@ let ferieDates = new Set();
 let departements = [];
 let typesProgramme = [];
 let depById = new Map();
-const activeDeps = new Set();
+let activeDeps = new Set();
+let activeTypes = new Set();
+let showFerie = true;
 let selectedDeps = new Set();
 let editingEventId = null;
 let infoEvent = null;
@@ -172,7 +174,8 @@ async function loadDepartements() {
         departements = await api('GET', 'departement?order=nom.asc');
         depById = new Map(departements.map(d => [d.id, d]));
         renderDeptList();
-        renderDeptChips();
+        renderDeptSelect();
+renderTypeSelect();
         renderDeptSelector();
         $('status').textContent = `Connecté (${departements.length} départements)`;
         initListeFilters();
@@ -202,8 +205,10 @@ async function loadEvents() {
         ferieDates = new Set(store.filter(e => e.jourferie).map(e => e.date));
         cal.refetchEvents();
         cal.render();
-        renderDeptChips();
+        renderDeptSelect();
+        renderTypeSelect();
         renderListe();
+        renderAnneeSelect();
         toast(`${store.length} événement(s) chargé(s)`);
     } catch (e) {
         $('status').textContent = 'Erreur événements : ' + e.message;
@@ -213,10 +218,18 @@ async function loadEvents() {
 
 /* ---------- Liste : filtres ---------- */
 
+const MOIS_LABEL = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+
 function initListeFilters() {
+    const selMois = $('filtre-mois');
+    const selAnnee = $('filtre-annee');
     const selType = $('filtre-type');
     const selCat = $('filtre-categorie');
     const selDep = $('filtre-departement');
+
+    for (let m = 1; m <= 12; m++) {
+        selMois.add(new Option(MOIS_LABEL[m - 1], String(m).padStart(2, '0')));
+    }
 
     typesProgramme.forEach(t => {
         selType.add(new Option(t.nom, t.id));
@@ -229,18 +242,29 @@ function initListeFilters() {
     });
 
     const onChange = () => { listePage = 1; renderListe(); };
-    $('filtre-date').addEventListener('input', onChange);
+    selMois.addEventListener('change', onChange);
+    selAnnee.addEventListener('change', onChange);
     selType.addEventListener('change', onChange);
     selCat.addEventListener('change', onChange);
     selDep.addEventListener('change', onChange);
     $('filtre-reset').onclick = () => {
         listePage = 1;
-        $('filtre-date').value = '';
+        selMois.value = '';
+        selAnnee.value = '';
         selType.value = '';
         selCat.value = '';
         selDep.value = '';
         renderListe();
     };
+}
+
+function renderAnneeSelect() {
+    const sel = $('filtre-annee');
+    const current = sel.value;
+    const annees = [...new Set(store.map(e => e.date.slice(0, 4)))].sort();
+    sel.innerHTML = '<option value="">— année —</option>';
+    annees.forEach(a => sel.add(new Option(a, a)));
+    if (current && annees.includes(current)) sel.value = current;
 }
 
 function updateBulkBar() {
@@ -255,13 +279,15 @@ function updateBulkBar() {
 }
 
 function renderListe() {
-    const dateV = $('filtre-date').value;
+    const moisV = $('filtre-mois').value;
+    const anneeV = $('filtre-annee').value;
     const typeV = $('filtre-type').value;
     const catV = $('filtre-categorie').value;
     const depV = $('filtre-departement').value;
 
     const filtered = store.filter(e => {
-        if (dateV && e.date !== dateV) return false;
+        if (moisV && e.date.slice(5, 7) !== moisV) return false;
+        if (anneeV && e.date.slice(0, 4) !== anneeV) return false;
         if (typeV && e.type_programme !== typeV) return false;
         if (catV && e.category !== catV) return false;
         if (depV && !(e.departement_ids || []).includes(depV)) return false;
@@ -289,7 +315,6 @@ function renderListe() {
         body.innerHTML = '';
         empty?.classList.remove('hidden');
         pagination?.classList.add('hidden');
-        $('liste-checkall').checked = false;
         updateBulkBar();
         updatePaginationUI(totalPages);
         return;
@@ -301,26 +326,28 @@ function renderListe() {
         const catLabel = CATEGORY_LABEL[e.category] || e.category || '—';
         const typeObj = typesProgramme.find(t => t.id === e.type_programme);
         const typeLabel = typeObj ? typeObj.nom : (type_programme_LABEL[e.type_programme] || e.type_programme || '—');
-        const deps = (e.departement_ids || []).map(id => depById.get(id)?.nom).join(', ') || '—';
-        const checked = listeSelected.has(e.id) ? 'checked' : '';
+
         return `
-        <tr class="${listeSelected.has(e.id) ? 'selected' : ''}">
-            <td class="liste-th-check"><input type="checkbox" class="liste-row-check" data-id="${esc(e.id)}" ${checked} /></td>
-            <td>${frDateShort(e.date)}</td>
-            <td>${esc(e.titre)}</td>
-            <td>${esc(deps)}</td>
-            <td><span class="badge badge-cat">${esc(catLabel)}</span></td>
-            <td><span class="badge badge-type">${esc(typeLabel)}</span></td>
-            <td class="liste-th-act">
-                <div class="liste-act">
-                    <button type="button" class="icon-btn edit" data-act="edit" data-id="${esc(e.id)}" title="Modifier">✏️</button>
+        <article class="liste-card" data-id="${esc(e.id)}">
+            <div class="liste-card-body">
+                <div class="liste-card-meta">
+                <time>${esc(frDateShort(e.date))}</time>
+                ${catLabel  ? `<span class="badge badge-cat">${esc(catLabel)}</span>`   : ''}
+                ${typeLabel ? `<span class="badge badge-type">${esc(typeLabel)}</span>` : ''}
                 </div>
-            </td>
-        </tr>`;
+                <h3 class="liste-card-title">${esc(e.titre)}</h3>
+            </div>
+            <button type="button"
+                data-id="${esc(e.id)}"
+                class="icon-btn edit"
+                data-act="edit"
+                aria-label="Modifier : ${esc(e.titre)}"
+                title="Modifier">
+            <span aria-hidden="true">✏️</span>
+            </button>
+        </article>`;
     }).join('');
 
-    const allVisibleSelected = listeVisibleIds.size > 0 && [...listeVisibleIds].every(id => listeSelected.has(id));
-    $('liste-checkall').checked = allVisibleSelected;
     updateBulkBar();
     updatePaginationUI(totalPages);
 }
@@ -334,32 +361,20 @@ function updatePaginationUI(totalPages) {
 
 /* ---------- Liste : sélection ---------- */
 
-$('liste-checkall').onclick = () => {
-    const check = $('liste-checkall').checked;
-    if (check) {
-        listeVisibleIds.forEach(id => listeSelected.add(id));
-    } else {
-        listeVisibleIds.forEach(id => listeSelected.delete(id));
-    }
-    renderListe();
-};
-
-$('liste-body').addEventListener('change', (e) => {
-    const cb = e.target.closest('.liste-row-check');
-    if (!cb) return;
-    const id = cb.dataset.id;
-    if (cb.checked) listeSelected.add(id);
-    else listeSelected.delete(id);
-    renderListe();
-});
-
 $('liste-body').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-act]');
-    if (!btn) return;
-    if (btn.dataset.act === 'edit') {
-        const ev = store.find(x => x.id === btn.dataset.id);
-        if (ev) openDlg(ev);
+    if (btn) {
+        if (btn.dataset.act === 'edit') {
+            const ev = store.find(x => x.id === btn.dataset.id);
+            if (ev) openDlg(ev);
+        }
+        return;
     }
+    const card = e.target.closest('article[data-id]');
+    if (!card) return;
+    const id = card.dataset.id;
+    const ev = store.find(x => x.id === id);
+    if (ev) openInfoDlg(ev);
 });
 
 $('liste-prev').onclick = () => { listePage--; renderListe(); };
@@ -375,10 +390,10 @@ $('bulk-del').onclick = async() => {
         for (const id of ids) await api('DELETE', `programme?id=eq.${id}`);
         store = store.filter(x => !listeSelected.has(x.id));
         listeSelected.clear();
-        $('liste-checkall').checked = false;
         renderListe();
         cal.refetchEvents();
-        renderDeptChips();
+        renderDeptSelect();
+renderTypeSelect();
         toast(`${ids.length} événement(s) supprimé(s)`);
     } catch (x) {
         toast(x.message, true);
@@ -424,7 +439,7 @@ function renderDeptList() {
     });
 }
 
-function renderDeptChips() {
+function renderDeptSelect() {
     const counts = {};
     departements.forEach(d => counts[d.id] = 0);
     store.forEach(e => {
@@ -432,18 +447,46 @@ function renderDeptChips() {
             if (counts[id] !== undefined) counts[id]++;
         });
     });
-    $('dep-chips').innerHTML = departements.map(d => `
-    <label class="chip ${activeDeps.has(d.id) ? 'selected' : ''}">
-      <input type="checkbox" data-d="${esc(d.id)}" ${activeDeps.has(d.id) ? 'checked' : ''}>
-      ${esc(d.nom)} (${counts[d.id] || 0})
-    </label>`).join('');
+    const sel = $('filtre-dep-cal');
+    sel.innerHTML = departements.map(d =>
+        `<option value="${esc(d.id)}">${esc(d.nom)} (${counts[d.id] || 0})</option>`
+    ).join('');
+    Array.from(sel.options).forEach(o => {
+        o.selected = activeDeps.has(o.value);
+    });
 }
 
-function syncChipInputs() {
-    document.querySelectorAll('#dep-chips input').forEach(i => {
-        i.checked = activeDeps.has(i.dataset.d);
-        i.parentElement?.classList.toggle('selected', i.checked);
+function renderTypeSelect() {
+    const counts = {};
+    typesProgramme.forEach(t => counts[t.id] = 0);
+    store.forEach(e => {
+        if (e.type_programme && counts[e.type_programme] !== undefined) counts[e.type_programme]++;
     });
+    const sel = $('filtre-type-cal');
+    sel.innerHTML = typesProgramme.map(t =>
+        `<option value="${esc(t.id)}">${esc(t.nom)} (${counts[t.id] || 0})</option>`
+    ).join('');
+    Array.from(sel.options).forEach(o => {
+        o.selected = activeTypes.has(o.value);
+    });
+}
+
+function renderFilterIndicator() {
+    const box = $('filtre-actif');
+    const parts = [];
+    if (activeDeps.size > 0 && activeDeps.size < departements.length) {
+        parts.push(`${activeDeps.size} département(s)`);
+    }
+    if (activeTypes.size > 0 && activeTypes.size < typesProgramme.length) {
+        parts.push(`${activeTypes.size} type(s)`);
+    }
+    if (!showFerie) parts.push('hors jours fériés');
+    if (parts.length > 0) {
+        box.textContent = 'Filtres actifs : ' + parts.join(' · ');
+        box.style.display = 'block';
+    } else {
+        box.style.display = 'none';
+    }
 }
 
 function renderDeptSelector() {
@@ -482,23 +525,58 @@ function renderTypeSelector() {
 }
 
 /* ---------- Départements : événements ---------- */
-$('dep-chips').addEventListener('change', (e) => {
-    const id = e.target.dataset.d;
-    if (!id) return;
-    e.target.checked ? activeDeps.add(id) : activeDeps.delete(id);
-    syncChipInputs();
+function onDepCalChange() {
+    const sel = $('filtre-dep-cal');
+    const ids = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean);
+    activeDeps = new Set(ids);
     cal.refetchEvents();
-});
+    renderFilterIndicator();
+}
+function onTypeCalChange() {
+    const sel = $('filtre-type-cal');
+    const ids = Array.from(sel.selectedOptions).map(o => o.value).filter(Boolean);
+    activeTypes = new Set(ids);
+    cal.refetchEvents();
+    renderFilterIndicator();
+}
+$('filtre-dep-cal').addEventListener('change', onDepCalChange);
+$('filtre-dep-cal').addEventListener('input', onDepCalChange);
 $('dep-all').onclick = () => {
-    departements.forEach(d => activeDeps.add(d.id));
-    syncChipInputs();
+    const sel = $('filtre-dep-cal');
+    Array.from(sel.options).forEach(o => o.selected = true);
+    activeDeps = new Set(departements.map(d => d.id));
     cal.refetchEvents();
+    renderFilterIndicator();
 };
 $('dep-none').onclick = () => {
+    const sel = $('filtre-dep-cal');
+    Array.from(sel.options).forEach(o => o.selected = false);
     activeDeps.clear();
-    syncChipInputs();
     cal.refetchEvents();
+    renderFilterIndicator();
 };
+
+$('filtre-type-cal').addEventListener('change', onTypeCalChange);
+$('filtre-type-cal').addEventListener('input', onTypeCalChange);
+$('type-all').onclick = () => {
+    const sel = $('filtre-type-cal');
+    Array.from(sel.options).forEach(o => o.selected = true);
+    activeTypes = new Set(typesProgramme.map(t => t.id));
+    cal.refetchEvents();
+    renderFilterIndicator();
+};
+$('type-none').onclick = () => {
+    const sel = $('filtre-type-cal');
+    Array.from(sel.options).forEach(o => o.selected = false);
+    activeTypes.clear();
+    cal.refetchEvents();
+    renderFilterIndicator();
+};
+$('filtre-ferie').addEventListener('change', (e) => {
+    showFerie = e.target.checked;
+    cal.refetchEvents();
+    renderFilterIndicator();
+});
 
 $('dep-selector').addEventListener('click', (e) => {
     const el = e.target.closest('.dep-chip');
@@ -710,8 +788,9 @@ function openDlg(ev) {
 }
 
 function openInfoDlg(ev) {
-    infoEvent = { id: ev.id, ...ev.extendedProps };
-    const p = ev.extendedProps;
+    const props = ev.extendedProps || ev;
+    infoEvent = { id: ev.id, ...props };
+    const p = props;
     $('info-titre').textContent = p.titre || '—';
     $('info-date').textContent = frDateShort(p.date) || p.date || '—';
     $('info-lieu').textContent = p.lieu || '—';
@@ -760,7 +839,8 @@ $('info-del').onclick = async() => {
         infoEvent = null;
         $('info-dlg').close();
         cal.refetchEvents();
-        renderDeptChips();
+        renderDeptSelect();
+renderTypeSelect();
         toast('Événement supprimé');
     } catch (x) {
         $('info-err').textContent = x.message;
@@ -850,7 +930,8 @@ $('form').addEventListener('submit', async(e) => {
         }
 
         cal.refetchEvents();
-        renderDeptChips();
+        renderDeptSelect();
+renderTypeSelect();
         renderListe();
 
         if (!bulkEditQueue.length) {
@@ -877,7 +958,8 @@ $('del').onclick = async() => {
         selectedDeps.clear();
         $('dlg').close();
         cal.refetchEvents();
-        renderDeptChips();
+        renderDeptSelect();
+renderTypeSelect();
         toast('Événement supprimé');
     } catch (x) {
         $('err').textContent = x.message;
@@ -1027,8 +1109,10 @@ cal = new FullCalendar.Calendar($('cal'), {
     eventSources: [{
         events(info, ok) {
             const filtered = store.filter(e => {
-                if (activeDeps.size === 0) return true;
-                return (e.departement_ids || []).some(id => activeDeps.has(id));
+                if (activeDeps.size > 0 && activeDeps.size < departements.length && !(e.departement_ids || []).some(id => activeDeps.has(id))) return false;
+                if (activeTypes.size > 0 && activeTypes.size < typesProgramme.length && e.type_programme && !activeTypes.has(e.type_programme)) return false;
+                if (!showFerie && e.jourferie) return false;
+                return true;
             });
             ok(filtered.map(e => {
                 const color = CATEGORY_COLOR[e.category] || CATEGORY_COLOR.eglise_locale;
@@ -1054,7 +1138,7 @@ cal = new FullCalendar.Calendar($('cal'), {
                         category: e.category,
                         type_programme: e.type_programme,
                         categoryLabel: CATEGORY_LABEL[e.category] || e.category,
-                        type_programmeLabel: type_programme_LABEL[e.type_programme] || e.type_programme,
+                        type_programmeLabel: (typesProgramme.find(t => t.id === e.type_programme)?.nom) || e.type_programme,
                         departement_ids: e.departement_ids || [],
                     },
                 };

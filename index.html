@@ -44,13 +44,28 @@
         <section id="section-calendrier">
             <aside>
                 <div class="aside-head">
-                    <h2>Filtres</h2>
+                    <h2>Départements</h2>
                     <button type="button" id="dep-all" class="ghost sm">Tout</button>
                 </div>
-                <div class="chip-list" id="dep-chips"></div>
+                <select id="filtre-dep-cal" multiple class="cal-select" size="6"></select>
                 <button type="button" id="dep-none" class="ghost sm" style="margin-top: 8px">
                     Réinitialiser
                 </button>
+
+                <div class="aside-head" style="margin-top: 16px">
+                    <h2>Types de programme</h2>
+                    <button type="button" id="type-all" class="ghost sm">Tout</button>
+                </div>
+                <select id="filtre-type-cal" multiple class="cal-select" size="6"></select>
+                <button type="button" id="type-none" class="ghost sm" style="margin-top: 8px">
+                    Réinitialiser
+                </button>
+
+                <label class="chk" id="ferie-label" style="margin-top: 16px; display:flex; align-items:center; gap:8px;">
+                    <input type="checkbox" id="filtre-ferie" checked />
+                    <span>Afficher jour férié</span>
+                </label>
+                <div id="filtre-actif" style="margin-top: 12px; font-size: 0.85rem; color: #666; display: none;"></div>
             </aside>
             <div id="cal"></div>
         </section>
@@ -65,10 +80,15 @@
             </div>
 
             <div class="liste-filters">
-                <label class="field">
-                    <span class="lbl">Date</span>
-                    <input type="date" id="filtre-date" />
-                </label>
+                <div class="field mois-annee">
+                    <span class="lbl">Mois / Année</span>
+                    <select id="filtre-mois">
+                        <option value="">— mois —</option>
+                    </select>
+                    <select id="filtre-annee">
+                        <option value="">— année —</option>
+                    </select>
+                </div>
                 <label class="field">
                     <span class="lbl">Type Programme</span>
                     <select id="filtre-type">
@@ -97,20 +117,7 @@
             </div>
 
             <div class="liste-wrap">
-                <table class="liste-table">
-                    <thead>
-                        <tr>
-                            <th class="liste-th-check"><input type="checkbox" id="liste-checkall" /></th>
-                            <th>Date</th>
-                            <th>Titre</th>
-                            <th>Département(s)</th>
-                            <th>Catégorie</th>
-                            <th>Type Programme</th>
-                            <th class="liste-th-act">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody id="liste-body"></tbody>
-                </table>
+                <div class="liste-cards" id="liste-body"></div>
                 <div id="liste-empty" class="empty">Aucun événement.</div>
             </div>
 
