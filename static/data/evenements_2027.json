@@ -1,0 +1,38 @@
+{
+  "annee": 2027,
+  "source": "Agenda Église - À remplir avec la liste 2027",
+  "departements": [
+    { "nom": "JA", "logo": null },
+    { "nom": "MINENF", "logo": null },
+    { "nom": "FIANGONANA", "logo": null },
+    { "nom": "MIFEM", "logo": null },
+    { "nom": "FIPIA", "logo": null },
+    { "nom": "FANABEAZANA", "logo": null },
+    { "nom": "FAHASALAMANA", "logo": null },
+    { "nom": "PARL", "logo": null },
+    { "nom": "ADRA", "logo": null },
+    { "nom": "PCM", "logo": null },
+    { "nom": "AWR", "logo": null },
+    { "nom": "FIPIKRI", "logo": null },
+    { "nom": "Possibility Ministries", "logo": null },
+    { "nom": "Mpamangy", "logo": null },
+    { "nom": "Mpisantatra", "logo": null },
+    { "nom": "Mpisavalalana", "logo": null },
+    { "nom": "Ambassadeur", "logo": null },
+    { "nom": "Hope Channel", "logo": null },
+    { "nom": "VAVAKA & FF", "logo": null }
+  ],
+  "types_programme": [
+    { "nom": "Fiaraha-mivavaka" },
+    { "nom": "Journée de prière" },
+    { "nom": "Journée mondiale" },
+    { "nom": "Sabbat spécial" },
+    { "nom": "Formation" },
+    { "nom": "Réunion" },
+    { "nom": "Lasy" },
+    { "nom": "Concert" },
+    { "nom": "Autres" },
+    { "nom": "Jour férié" }
+  ],
+  "evenements": []
+}
